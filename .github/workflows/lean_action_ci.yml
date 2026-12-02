@@ -32,6 +32,40 @@ jobs:
         run: |
           uv venv /tmp/pyle-install --python "${{ matrix.python }}"
           uv pip install --python /tmp/pyle-install/bin/python dist/*.whl
+          uv pip install --python /tmp/pyle-install/bin/python pytest
+          /tmp/pyle-install/bin/python -m pytest tests/test_runtime_loading.py -q
           cp scripts/smoke_install.py /tmp/pyle-smoke.py
           cd /tmp
-          env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH /tmp/pyle-install/bin/python /tmp/pyle-smoke.py
+          env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH /tmp/pyle-install/bin/python /tmp/pyle-smoke.py --runtime stock
+
+  patched-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - uses: leanprover/lean-action@v1
+        with:
+          build: "false"
+          test: "false"
+          lint: "false"
+          use-mathlib-cache: "false"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pyle/patch-inputs
+          key: pyle-patch-inputs-${{ runner.os }}-${{ hashFiles('runtime/sources.json', 'runtime/configure-libcxx.cmake') }}
+      - name: Install the patched extra from this commit
+        shell: bash
+        env:
+          # Resolve the companion Git dependency from this checkout, including PRs.
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: url.file://${{ github.workspace }}/.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/offendo/pyle
+        run: |
+          uv venv /tmp/pyle-patched --python 3.13
+          uv pip install --python /tmp/pyle-patched/bin/python "pyle[patched] @ git+file://${{ github.workspace }}"
+          cp scripts/smoke_install.py /tmp/pyle-patched-smoke.py
+          cd /tmp
+          env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH /tmp/pyle-patched/bin/python /tmp/pyle-patched-smoke.py --runtime patched

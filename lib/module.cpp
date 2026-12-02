@@ -164,7 +164,7 @@ void initialize() {
 
 } // namespace pyle
 
-PYBIND11_MODULE(pyle, m) {
+PYBIND11_MODULE(_native, m) {
   pyle::initialize();
   m.doc() = "Python interface for a Lean interpreter.";
 
