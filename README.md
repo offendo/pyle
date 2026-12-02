@@ -46,7 +46,7 @@ Windows source installs are not supported.
 ## What the patched extra does
 
 The extra installs the companion `pyle-lean-runtime` package from this repository's
-`runtime/` directory. During its wheel build it runs `patch-lean.sh`, downloads
+`runtime/` directory. During its wheel build CMake downloads
 checksum-pinned Lean, mimalloc, libc++, GMP, libuv, and OpenSSL sources, generates
 the dependency headers, and builds a private patched `libleanshared.so`.
 It reuses the installed Lean archives rather than rebuilding the entire compiler.
@@ -91,8 +91,17 @@ uv build
 uv build runtime
 ```
 
-For a standalone patched runtime build, `./patch-lean.sh` uses the same automatic
-provisioning process. `./patch-lean.sh --help` lists environment overrides for the
-output directory, download cache, parallel jobs, and experimental patch. The
+For a standalone patched runtime build, use CMake directly:
+
+```sh
+cmake -S runtime -B build/patched-runtime
+cmake --build build/patched-runtime --parallel 8
+```
+
+The shared library and metadata are written to `build/patched-runtime/runtime/`.
+CMake manages downloads, header generation, patching, incremental compilation,
+linking, and installation. `./patch-lean.sh` is an optional convenience wrapper
+around these same two commands. `./patch-lean.sh --help` lists environment overrides
+for the output directory, download cache, parallel jobs, and experimental patch. The
 manual `PYLE_LEAN_RUNTIME_DIR` CMake override remains available for development;
 normal `[patched]` installs do not need it.

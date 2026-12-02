@@ -35,7 +35,7 @@ wheel.install-dir = "."
 wheel.packages = ["python/pyle"]
 wheel.exclude = ["**/*.in"]
 # Keep source installs reproducible and omit local Lake/compiler artifacts.
-sdist.include = ["/CMakeLists.txt", "/lean-toolchain", "/lakefile.lean", "/lake-manifest.json", "/Pyle.lean", "/Pyle/**", "/include/**", "/lib/**", "/python/pyle/*.py", "/python/pyle/*.in", "/runtime/*.py", "/runtime/*.json", "/runtime/*.toml", "/runtime/*.sh", "/runtime/*.cmake", "/runtime/CMakeLists.txt", "/runtime/patches/*.patch", "/runtime/_pyle_lean_runtime/*.py", "/patch-lean.sh", "/scripts/build_lean_runtime.py"]
+sdist.include = ["/CMakeLists.txt", "/lean-toolchain", "/lakefile.lean", "/lake-manifest.json", "/Pyle.lean", "/Pyle/**", "/include/**", "/lib/**", "/python/pyle/*.py", "/python/pyle/*.in", "/runtime/*.json", "/runtime/*.toml", "/runtime/*.cmake", "/runtime/cmake/*.cmake", "/runtime/CMakeLists.txt", "/runtime/patches/*.patch", "/runtime/_pyle_lean_runtime/*.py", "/patch-lean.sh"]
 sdist.exclude = ["**/__pycache__/**", "**/*.pyc", "/bin/**", ".lake/**", "build/**", "benchmarks/**", "gmon.out"]
 
 [tool.scikit-build.cmake]

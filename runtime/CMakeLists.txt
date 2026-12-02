@@ -3,18 +3,163 @@ project(pyle_lean_runtime LANGUAGES NONE)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
   message(FATAL_ERROR "Pyle's patched extra currently supports x86_64 Linux only")
 endif()
-find_package(Python COMPONENTS Interpreter REQUIRED)
-find_program(BASH_EXECUTABLE bash REQUIRED)
-# Provisioning and compilation happen at wheel-build time, never at import time.
-set(runtime_dir "${CMAKE_CURRENT_BINARY_DIR}/runtime")
-execute_process(
-  COMMAND "${CMAKE_COMMAND}" -E env "PYTHON=${Python_EXECUTABLE}"
-          "PYLE_LEAN_RUNTIME_DIR=${runtime_dir}"
-          "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/patch-lean.sh"
-  RESULT_VARIABLE patch_result
-)
-if(NOT patch_result EQUAL 0)
-  message(FATAL_ERROR "Failed to build the patched Lean runtime; see output above")
+
+set(LEAN_VERSION "$ENV{LEAN_VERSION}")
+string(REGEX REPLACE "^.*:" "" LEAN_VERSION "${LEAN_VERSION}")
+string(REGEX REPLACE "^v" "" LEAN_VERSION "${LEAN_VERSION}")
+if(LEAN_VERSION AND NOT LEAN_VERSION STREQUAL "4.34.0")
+  message(FATAL_ERROR "Patches currently support Lean 4.34.0 only")
 endif()
-install(FILES "${runtime_dir}/libleanshared.so" "${runtime_dir}/runtime.json"
+set(LEAN_VERSION "4.34.0")
+set(LEAN_GITHASH "293d5d0c0c3f3dded4688b3ccd6a33939ac5102b")
+set(PYLE_BUILD_JOBS "$ENV{PYLE_BUILD_JOBS}" CACHE STRING "Maximum parallel runtime compiles")
+if(PYLE_BUILD_JOBS STREQUAL "")
+  set(PYLE_BUILD_JOBS 8)
+endif()
+if(NOT PYLE_BUILD_JOBS MATCHES "^[1-9][0-9]*$")
+  message(FATAL_ERROR "PYLE_BUILD_JOBS must be a positive integer")
+endif()
+option(PYLE_PATCH_TASKS "Enable the experimental completed-task patch" "$ENV{PYLE_PATCH_TASKS}")
+set(PYLE_RUNTIME_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/runtime" CACHE PATH "Patched runtime output directory")
+set(PYLE_PATCH_CACHE "$ENV{PYLE_PATCH_CACHE}" CACHE PATH "Downloaded runtime build inputs")
+if(NOT PYLE_PATCH_CACHE)
+  if(DEFINED ENV{XDG_CACHE_HOME})
+    set(PYLE_PATCH_CACHE "$ENV{XDG_CACHE_HOME}/pyle/patch-inputs")
+  else()
+    set(PYLE_PATCH_CACHE "$ENV{HOME}/.cache/pyle/patch-inputs")
+  endif()
+endif()
+
+find_program(ELAN_EXECUTABLE elan REQUIRED)
+find_program(PATCH_EXECUTABLE patch REQUIRED)
+find_program(AR_EXECUTABLE ar REQUIRED)
+find_program(MAKE_EXECUTABLE NAMES gmake make REQUIRED)
+find_program(PERL_EXECUTABLE perl REQUIRED)
+find_program(CC_EXECUTABLE cc REQUIRED)
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env "ELAN_TOOLCHAIN=leanprover/lean4:v${LEAN_VERSION}"
+    "${ELAN_EXECUTABLE}" which lean OUTPUT_VARIABLE LEAN_EXECUTABLE
+    OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${LEAN_EXECUTABLE}" --githash OUTPUT_VARIABLE installed_githash
+    OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+if(NOT installed_githash STREQUAL LEAN_GITHASH)
+  message(FATAL_ERROR "Expected the official Lean ${LEAN_VERSION} toolchain (${LEAN_GITHASH})")
+endif()
+execute_process(COMMAND "${LEAN_EXECUTABLE}" --print-prefix OUTPUT_VARIABLE LEAN_PREFIX
+    OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+set(LEANC "${LEAN_PREFIX}/bin/leanc")
+execute_process(COMMAND "${LEANC}" --version OUTPUT_VARIABLE compiler_version COMMAND_ERROR_IS_FATAL ANY)
+if(NOT compiler_version MATCHES "clang version 22\\.1\\.4")
+  message(FATAL_ERROR "Expected the official Lean toolchain with Clang 22.1.4")
+endif()
+
+include(cmake/FetchSource.cmake)
+foreach(name lean mimalloc libcxx libuv gmp openssl)
+  pyle_fetch_source(${name})
+endforeach()
+
+# Generate dependency headers in the build tree; cached sources stay pristine.
+set(libcxx_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/libcxx")
+set(SOURCE "${libcxx_SOURCE_DIR}")
+set(OUTPUT "${libcxx_headers}")
+include(configure-libcxx.cmake)
+set(gmp_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/gmp")
+add_custom_command(OUTPUT "${gmp_headers}/gmp.h"
+  COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${gmp_SOURCE_DIR}" "-DBINARY=${gmp_headers}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConfigureGmp.cmake"
+  DEPENDS "${gmp_SOURCE_DIR}/configure" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConfigureGmp.cmake"
+  COMMENT "Generating GMP headers (C17, 64-bit ABI)" VERBATIM)
+set(openssl_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/openssl")
+file(MAKE_DIRECTORY "${openssl_headers}")
+add_custom_command(OUTPUT "${openssl_headers}/generated.stamp"
+  COMMAND "${PERL_EXECUTABLE}" "${openssl_SOURCE_DIR}/Configure" linux-x86_64 no-shared no-tests
+  COMMAND "${MAKE_EXECUTABLE}" "-j${PYLE_BUILD_JOBS}" build_generated
+  COMMAND "${CMAKE_COMMAND}" -E touch "${openssl_headers}/generated.stamp"
+  WORKING_DIRECTORY "${openssl_headers}" DEPENDS "${openssl_SOURCE_DIR}/Configure"
+  COMMENT "Generating OpenSSL headers" VERBATIM)
+
+# Patch private copies only. Reconfiguration starts from the original sources.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/sources.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/lean-native-symbol-cache.patch"
+    "${CMAKE_CURRENT_SOURCE_DIR}/patches/lean-completed-task.patch")
+set(patch_source "${CMAKE_CURRENT_BINARY_DIR}/patch-source")
+set(patch_work "${CMAKE_CURRENT_BINARY_DIR}/patch-work")
+file(MAKE_DIRECTORY "${patch_work}/src/library" "${patch_work}/src/runtime")
+file(MAKE_DIRECTORY "${patch_source}/src/library" "${patch_source}/src/runtime")
+configure_file("${lean_SOURCE_DIR}/src/library/ir_interpreter.cpp" "${patch_work}/src/library/ir_interpreter.cpp" COPYONLY)
+execute_process(COMMAND "${PATCH_EXECUTABLE}" --batch -p1 -i "${CMAKE_CURRENT_SOURCE_DIR}/patches/lean-native-symbol-cache.patch"
+  WORKING_DIRECTORY "${patch_work}" COMMAND_ERROR_IS_FATAL ANY)
+if(PYLE_PATCH_TASKS)
+  configure_file("${lean_SOURCE_DIR}/src/runtime/object.cpp" "${patch_work}/src/runtime/object.cpp" COPYONLY)
+  execute_process(COMMAND "${PATCH_EXECUTABLE}" --batch -p1 -i "${CMAKE_CURRENT_SOURCE_DIR}/patches/lean-completed-task.patch"
+    WORKING_DIRECTORY "${patch_work}" COMMAND_ERROR_IS_FATAL ANY)
+  configure_file("${patch_work}/src/runtime/object.cpp" "${patch_source}/src/runtime/object.cpp" COPYONLY)
+  set(task_metadata ", \"completed-task\"")
+endif()
+configure_file("${patch_work}/src/library/ir_interpreter.cpp" "${patch_source}/src/library/ir_interpreter.cpp" COPYONLY)
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/githash.h" CONTENT "#define LEAN_GITHASH \"@LEAN_GITHASH@\"\n" @ONLY)
+
+# Compile through Lean's bundled driver to retain its release ABI/sysroot.
+set(flags -x c++ -std=c++20 -O3 -DNDEBUG -DLEAN_EXPORTING -DLEAN_MULTI_THREAD
+    -DLEAN_USE_GMP -fPIC -ftls-model=initial-exec)
+foreach(include_dir "${CMAKE_CURRENT_BINARY_DIR}" "${lean_SOURCE_DIR}/src"
+    "${mimalloc_SOURCE_DIR}/include" "${libcxx_headers}" "${libcxx_SOURCE_DIR}/include"
+    "${gmp_headers}" "${libuv_SOURCE_DIR}/include" "${openssl_headers}/include" "${openssl_SOURCE_DIR}/include")
+  list(APPEND flags "-I${include_dir}")
+endforeach()
+list(APPEND flags -isystem /usr/include -isystem /usr/include/x86_64-linux-gnu)
+execute_process(COMMAND "${AR_EXECUTABLE}" t "${LEAN_PREFIX}/lib/lean/libleanrt.a"
+    OUTPUT_VARIABLE archive_members COMMAND_ERROR_IS_FATAL ANY)
+string(REPLACE "\n" ";" archive_members "${archive_members}")
+file(GLOB_RECURSE candidates "${lean_SOURCE_DIR}/src/runtime/*.cpp")
+foreach(source IN LISTS candidates)
+  get_filename_component(name "${source}" NAME)
+  if("${name}.o" IN_LIST archive_members)
+    if(PYLE_PATCH_TASKS AND name STREQUAL "object.cpp")
+      list(APPEND sources "${patch_source}/src/runtime/object.cpp")
+    else()
+      list(APPEND sources "${source}")
+    endif()
+  endif()
+endforeach()
+list(APPEND sources "${mimalloc_SOURCE_DIR}/src/static.c" "${patch_source}/src/library/ir_interpreter.cpp")
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/objects" "${PYLE_RUNTIME_OUTPUT_DIR}")
+set_property(GLOBAL PROPERTY JOB_POOLS "runtime_compile=${PYLE_BUILD_JOBS}")
+foreach(source IN LISTS sources)
+  get_filename_component(name "${source}" NAME)
+  set(object "${CMAKE_CURRENT_BINARY_DIR}/objects/${name}.o")
+  set(extra_flags "")
+  if(name STREQUAL "static.c")
+    set(extra_flags -DMI_SHARED_LIB -DMI_SHARED_LIB_EXPORT -DMI_WIN_NOREDIRECT -DMI_SECURE=0)
+  endif()
+  add_custom_command(OUTPUT "${object}"
+    COMMAND "${LEANC}" ${flags} ${extra_flags} -MMD -MF "${object}.d" -c "${source}" -o "${object}"
+    DEPENDS "${source}" "${gmp_headers}/gmp.h" "${openssl_headers}/generated.stamp"
+            "${CMAKE_CURRENT_BINARY_DIR}/githash.h" "${libcxx_headers}/__config_site"
+            "${libcxx_headers}/__assertion_handler"
+    DEPFILE "${object}.d" JOB_POOL runtime_compile COMMENT "Compiling ${name}" VERBATIM)
+  if(name STREQUAL "ir_interpreter.cpp")
+    set(interpreter_object "${object}")
+  else()
+    list(APPEND runtime_objects "${object}")
+  endif()
+endforeach()
+set(cpp_archive "${CMAKE_CURRENT_BINARY_DIR}/libleancpp.a")
+add_custom_command(OUTPUT "${cpp_archive}"
+  COMMAND "${CMAKE_COMMAND}" -E copy "${LEAN_PREFIX}/lib/lean/libleancpp.a" "${cpp_archive}"
+  COMMAND "${AR_EXECUTABLE}" r "${cpp_archive}" "${interpreter_object}"
+  DEPENDS "${LEAN_PREFIX}/lib/lean/libleancpp.a" "${interpreter_object}"
+  COMMENT "Replacing Lean's interpreter object" VERBATIM)
+set(libraries "${LEAN_PREFIX}/lib/lean/libInit.a" "${LEAN_PREFIX}/lib/lean/libStd.a"
+    "${LEAN_PREFIX}/lib/lean/libLean.a" "${cpp_archive}" ${runtime_objects}
+    "${LEAN_PREFIX}/lib/libc++.a" "${LEAN_PREFIX}/lib/libc++abi.a")
+add_custom_command(OUTPUT "${PYLE_RUNTIME_OUTPUT_DIR}/libleanshared.so"
+  COMMAND "${LEANC}" -shared -o "${PYLE_RUNTIME_OUTPUT_DIR}/libleanshared.so"
+          -Wl,--whole-archive ${libraries} -Wl,--no-whole-archive
+          -Wl,-soname,libleanshared.so -lgmp -luv -lssl -lcrypto -ldl -lm
+  DEPENDS ${libraries} COMMENT "Linking patched Lean runtime" VERBATIM)
+add_custom_target(patched_runtime ALL DEPENDS "${PYLE_RUNTIME_OUTPUT_DIR}/libleanshared.so")
+file(CONFIGURE OUTPUT "${PYLE_RUNTIME_OUTPUT_DIR}/runtime.json" CONTENT
+  "{\n  \"lean_version\": \"@LEAN_VERSION@\",\n  \"lean_githash\": \"@LEAN_GITHASH@\",\n  \"patches\": [\"native-symbol-cache\"@task_metadata@]\n}\n" @ONLY)
+install(FILES "${PYLE_RUNTIME_OUTPUT_DIR}/libleanshared.so" "${PYLE_RUNTIME_OUTPUT_DIR}/runtime.json"
         DESTINATION _pyle_lean_runtime)

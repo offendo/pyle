@@ -11,5 +11,5 @@ requires-python = ">=3.9"
 [tool.scikit-build]
 wheel.packages = ["_pyle_lean_runtime"]
 wheel.py-api = "py3"
-sdist.include = ["/patch-lean.sh", "/patches/**", "/build_lean_runtime.py", "/provision.py", "/sources.json", "/configure-libcxx.cmake", "/CMakeLists.txt", "/_pyle_lean_runtime/*.py"]
+sdist.include = ["/patches/*.patch", "/sources.json", "/configure-libcxx.cmake", "/cmake/*.cmake", "/CMakeLists.txt", "/_pyle_lean_runtime/*.py"]
 sdist.exclude = ["**/__pycache__/**", "**/*.pyc", "/build/**"]
