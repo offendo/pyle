@@ -26,7 +26,7 @@ jobs:
           lint: "false"
           use-mathlib-cache: "false"
       - name: Build wheel from source distribution
-        run: uv build --out-dir dist
+        run: uv build --python "${{ matrix.python }}" --out-dir dist
       - name: Verify installed wheel outside checkout
         shell: bash
         run: |
@@ -58,14 +58,13 @@ jobs:
           key: pyle-patch-inputs-${{ runner.os }}-${{ hashFiles('runtime/sources.json', 'runtime/configure-libcxx.cmake') }}
       - name: Install the patched extra from this commit
         shell: bash
-        env:
-          # Resolve the companion Git dependency from this checkout, including PRs.
-          GIT_CONFIG_COUNT: "1"
-          GIT_CONFIG_KEY_0: url.file://${{ github.workspace }}/.insteadOf
-          GIT_CONFIG_VALUE_0: https://github.com/offendo/pyle
         run: |
+          pyle_revision="$(git rev-parse HEAD)"
+          # checkout can have a detached HEAD with no default branch. Pin both
+          # packages to the tested commit, including the companion dependency.
+          printf 'pyle-lean-runtime @ git+file://%s@%s#subdirectory=runtime\n' "$GITHUB_WORKSPACE" "$pyle_revision" > /tmp/pyle-runtime-override.txt
           uv venv /tmp/pyle-patched --python 3.13
-          uv pip install --python /tmp/pyle-patched/bin/python "pyle[patched] @ git+file://${{ github.workspace }}"
+          uv pip install --python /tmp/pyle-patched/bin/python --overrides /tmp/pyle-runtime-override.txt "pyle[patched] @ git+file://$GITHUB_WORKSPACE@$pyle_revision"
           cp scripts/smoke_install.py /tmp/pyle-patched-smoke.py
           cd /tmp
           env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH /tmp/pyle-patched/bin/python /tmp/pyle-patched-smoke.py --runtime patched
