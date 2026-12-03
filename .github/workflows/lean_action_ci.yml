@@ -26,12 +26,50 @@ jobs:
           lint: "false"
           use-mathlib-cache: "false"
       - name: Build wheel from source distribution
-        run: uv build --out-dir dist
+        run: uv build --python "${{ matrix.python }}" --out-dir dist
       - name: Verify installed wheel outside checkout
         shell: bash
         run: |
           uv venv /tmp/pyle-install --python "${{ matrix.python }}"
           uv pip install --python /tmp/pyle-install/bin/python dist/*.whl
+          uv pip install --python /tmp/pyle-install/bin/python pytest
+          /tmp/pyle-install/bin/python -m pytest tests/test_runtime_loading.py tests/test_runtime_cmake.py -q
           cp scripts/smoke_install.py /tmp/pyle-smoke.py
           cd /tmp
-          env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH /tmp/pyle-install/bin/python /tmp/pyle-smoke.py
+          env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH /tmp/pyle-install/bin/python /tmp/pyle-smoke.py --runtime stock
+
+  patched-install:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential perl
+          gcc --version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@v6
+      - uses: leanprover/lean-action@v1
+        with:
+          build: "false"
+          test: "false"
+          lint: "false"
+          use-mathlib-cache: "false"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pyle/patch-inputs
+          key: pyle-patch-inputs-${{ runner.os }}-${{ hashFiles('runtime/sources.json', 'runtime/configure-libcxx.cmake', 'runtime/cmake/*.cmake') }}
+      - name: Install the patched extra from this commit
+        shell: bash
+        run: |
+          pyle_revision="$(git rev-parse HEAD)"
+          # checkout can have a detached HEAD with no default branch. Pin both
+          # packages to the tested commit, including the companion dependency.
+          printf 'pyle-lean-runtime @ git+file://%s@%s#subdirectory=runtime\n' "$GITHUB_WORKSPACE" "$pyle_revision" > /tmp/pyle-runtime-override.txt
+          uv venv /tmp/pyle-patched --python 3.13
+          uv pip install --python /tmp/pyle-patched/bin/python --overrides /tmp/pyle-runtime-override.txt "pyle[patched] @ git+file://$GITHUB_WORKSPACE@$pyle_revision"
+          cp scripts/smoke_install.py /tmp/pyle-patched-smoke.py
+          cd /tmp
+          env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH /tmp/pyle-patched/bin/python /tmp/pyle-patched-smoke.py --runtime patched

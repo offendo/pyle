@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.18)
+cmake_minimum_required(VERSION 3.21)
 project(pyle LANGUAGES C CXX)
 set(CMAKE_EXPORT_COMPILE_COMMANDS 1)
 # set(CMAKE_CXX_FLAGS_DEBUG  "-g -pg -Wall")
@@ -177,4 +177,11 @@ if(PYLE_LEAN_RUNTIME_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # explicitly selected compatible runtime must take precedence over that.
     target_link_options(pyle PRIVATE "-Wl,--disable-new-dtags")
 endif()
-install(TARGETS pyle DESTINATION .)
+set_target_properties(pyle PROPERTIES OUTPUT_NAME _native)
+execute_process(COMMAND "${LEAN_EXECUTABLE}" --githash
+    WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+    OUTPUT_VARIABLE PYLE_LEAN_GITHASH OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY)
+configure_file(python/pyle/_toolchain.py.in "${CMAKE_CURRENT_BINARY_DIR}/_toolchain.py" @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/_toolchain.py" DESTINATION pyle)
+install(TARGETS pyle DESTINATION pyle)

@@ -2,23 +2,31 @@
 
 Native Python bindings for Lean code evaluation.
 
-## Install from GitHub
+## Install
 
-Install the toolchain specified in [`lean-toolchain`](lean-toolchain) first:
+First install the matching Lean toolchain with elan:
 
 ```sh
 elan toolchain install leanprover/lean4:v4.34.0
-uv add git+https://github.com/offendo/pyle
 ```
 
-Source installs require Linux or macOS, `lean` and `lake` on PATH (normally
-provided by elan), Git, and a C/C++ compiler with C++17 support. CMake and the
-Python build dependencies are installed by the build backend as needed.
-Lake downloads the pinned dependencies, so the first build requires network
-access. Windows source installs are not currently supported.
+Then install Pyle with uv:
 
-The build checks the Lean version, runs `lake build`, and compiles the Python
-extension.
+```sh
+uv pip install "pyle @ git+https://github.com/offendo/pyle"
+# Or add it to a uv project:
+uv add "pyle @ git+https://github.com/offendo/pyle"
+```
+
+To use the patched Lean runtime, include the `patched` extra instead:
+
+```sh
+uv pip install "pyle[patched] @ git+https://github.com/offendo/pyle"
+# Or:
+uv add "pyle[patched] @ git+https://github.com/offendo/pyle"
+```
+
+Both installations use the same Python API:
 
 ```python
 import json
@@ -28,70 +36,72 @@ response, duration_ms, cache = pyle.evaluate("import Lean\n#eval 2 + 2")
 print(json.loads(response))
 ```
 
-You can run Python from any directory, without `lake env`. Pyle uses the Lean
-installation selected at build time for both shared libraries and standard
-module lookup; keep that toolchain installed at the same location. Wheels built
-this way are local artifacts, not portable wheels for PyPI. Rebuild Pyle if you
-move or replace the toolchain. Changing the active elan default after installation
-does not change which toolchain Pyle uses.
+Source installs require Git and a C/C++ compiler with C++17 support. The patched
+extra additionally requires Bash, Make, Perl, `patch`, and `ar`. Python build
+dependencies and CMake are provisioned by the build backend. First builds
+require network access. Stock installs support Linux and macOS; the patched
+extra currently supports the official Lean 4.34.0 **x86_64 Linux** toolchain only.
+Windows source installs are not supported.
+
+## What the patched extra does
+
+The extra installs the companion `pyle-lean-runtime` package from this repository's
+`runtime/` directory. During its wheel build CMake downloads
+checksum-pinned Lean, mimalloc, libc++, GMP, libuv, and OpenSSL sources, generates
+the dependency headers, and builds a private patched `libleanshared.so`.
+It reuses the installed Lean archives rather than rebuilding the entire compiler.
+No system development packages, custom header paths, or administrator privileges
+are needed. Downloads and generated headers are cached for subsequent builds.
+
+The runtime wheel contains the shared library and its Lean version/commit metadata.
+`import pyle` automatically loads it before the native extension. No separate
+import, environment setup, or shell script invocation is required. Incompatible
+runtime/toolchain combinations raise an import error. The installed elan toolchain
+is left untouched. If another Lean runtime has already loaded in the process,
+start a fresh process before importing Pyle.
+
+The symbol-cache patch is enabled by default. The experimental completed-task
+patch is opt-in (`PYLE_PATCH_TASKS=1` during the runtime build) because benchmarks
+have shown a serial performance regression. If changing that build option for
+an existing install, rebuild/reinstall `pyle-lean-runtime` with caching disabled.
+
+Pyle still uses the Lean installation selected at build time for standard module
+lookup. Keep it installed at the same location. These source-built wheels depend
+on the local toolchain and are not portable PyPI wheels. Rebuild if the toolchain
+moves or changes. Changing the active elan default does not change the toolchain
+used by an existing installation.
 
 ## Other Lean projects and Mathlib
 
-Pyle respects `LEAN_PATH`. To evaluate code importing Mathlib or modules from
-another project, use a project with the **same Lean version**, build its modules
-(or fetch its Mathlib cache), then run Python through that project's Lake environment:
+Pyle respects `LEAN_PATH`. For Mathlib or another project's modules, use a project
+with the same Lean version, build its modules (or fetch its Mathlib cache), then:
 
 ```sh
 lake env python your_script.py
 ```
 
-Installing Pyle does not bundle Mathlib's compiled modules. Its Lake dependency
-checkout is a build artifact, not a persistent runtime search path.
+Installing Pyle does not bundle Mathlib's compiled modules. Pyle can evaluate
+standard Lean code from any directory without `lake env`.
 
 ## Build locally
 
 ```sh
 uv build
+# Build the optional runtime package separately:
+uv build runtime
 ```
 
-This builds a source distribution and a wheel from that distribution. For an
-optional compatible patched runtime, pass
-`-Ccmake.define.PYLE_LEAN_RUNTIME_DIR=/absolute/path/to/runtime` to `uv build`.
-That runtime directory must also remain available after installation.
+For a standalone patched runtime build, use CMake directly:
 
-## Patch Lean separately (Linux)
-
-`patch-lean.sh` builds a private `libleanshared.so` before the Python install.
-It reuses the installed Lean archives and leaves the elan toolchain untouched.
-Provide matching Lean 4.34.0 sources, mimalloc 2.2.7 sources, matching libc++
-headers (including generated configuration headers), and the GMP, libuv, and
-OpenSSL development libraries. It does not download these inputs.
-
-```bash
-export LEAN_VERSION=4.34.0
-export LEAN_SOURCE=/path/to/lean4
-export MIMALLOC_SOURCE=/path/to/mimalloc
-export LEAN_INCLUDE_DIRS=/path/to/libcxx/include:/path/to/other/headers
-export PYLE_LEAN_RUNTIME_DIR="$PWD/build/lean-runtime-4.34.0"
-./patch-lean.sh
-source "$PYLE_LEAN_RUNTIME_DIR/pyle-runtime.env"
-
-uv add --no-cache git+https://github.com/offendo/pyle
-# Or, for a virtual environment:
-# uv pip install --no-cache git+https://github.com/offendo/pyle
+```sh
+cmake -S runtime -B build/patched-runtime
+cmake --build build/patched-runtime --parallel 8
 ```
 
-The symbol-cache patch is enabled by default. Set `PYLE_PATCH_TASKS=1` to
-also enable the experimental completed-task patch; it has shown a serial
-performance regression in benchmarks. `PYLE_BUILD_JOBS` controls parallelism.
-Run `./patch-lean.sh --help` for all environment variables. Other Lean versions
-are rejected until their patches and build compatibility have been validated.
-
-Pyle's CMake build reads `PYLE_LEAN_RUNTIME_DIR` from the environment; an explicit
-`-Ccmake.define.PYLE_LEAN_RUNTIME_DIR=...` overrides it. Keep the runtime output
-directory in place after installation. Use `--no-cache` for the initial install
-or when selecting a different runtime, so uv builds a wheel with that selection.
-If Pyle is already installed, also use `--reinstall-package pyle`. Subsequent
-Python runs do not need the environment variable because the library path is
-recorded in the extension. Changing the variable alone does not change an
-already-installed extension.
+The shared library and metadata are written to `build/patched-runtime/runtime/`.
+CMake manages downloads, header generation, patching, incremental compilation,
+linking, and installation. `./patch-lean.sh` is an optional convenience wrapper
+around these same two commands. `./patch-lean.sh --help` lists environment overrides
+for the output directory, download cache, parallel jobs, and experimental patch. The
+manual `PYLE_LEAN_RUNTIME_DIR` CMake override remains available for development;
+normal `[patched]` installs do not need it.

@@ -1,0 +1,3 @@
+# Generated from the toolchain used to build the native extension.
+LEAN_VERSION = "@PYLE_LEAN_VERSION@"
+LEAN_GITHASH = "@PYLE_LEAN_GITHASH@"

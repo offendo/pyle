@@ -1,0 +1,32 @@
+{
+  "lean": {
+    "url": "https://codeload.github.com/leanprover/lean4/tar.gz/293d5d0c0c3f3dded4688b3ccd6a33939ac5102b",
+    "sha256": "09ae33c3327dd90fe934a79f5c9399b720dc340afee5a5c9b08cfe4a6a32226b",
+    "archive_root": "lean4-293d5d0c0c3f3dded4688b3ccd6a33939ac5102b"
+  },
+  "mimalloc": {
+    "url": "https://codeload.github.com/microsoft/mimalloc/tar.gz/refs/tags/v2.2.7",
+    "sha256": "8e0ed89907a681276bff2e49e9a048b47ba51254ab60daf6b3c220acac456a95",
+    "archive_root": "mimalloc-2.2.7"
+  },
+  "libcxx": {
+    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.4/llvm-project-22.1.4.src.tar.xz",
+    "sha256": "3e68c90dda630c27d41d201e37b8bbf5222e39b273dec5ca880709c69e0a07d4",
+    "archive_root": "llvm-project-22.1.4.src"
+  },
+  "libuv": {
+    "url": "https://dist.libuv.org/dist/v1.48.0/libuv-v1.48.0.tar.gz",
+    "sha256": "7f1db8ac368d89d1baf163bac1ea5fe5120697a73910c8ae6b2fffb3551d59fb",
+    "archive_root": "libuv-v1.48.0"
+  },
+  "gmp": {
+    "url": "https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz",
+    "sha256": "a3c2b80201b89e68616f4ad30bc66aee4927c3ce50e33929ca819d5c43538898",
+    "archive_root": "gmp-6.3.0"
+  },
+  "openssl": {
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.0.13/openssl-3.0.13.tar.gz",
+    "sha256": "88525753f79d3bec27d2fa7c66aa0b92b3aa9498dafd93d7cfa4b3780cdae313",
+    "archive_root": "openssl-3.0.13"
+  }
+}
