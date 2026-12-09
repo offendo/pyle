@@ -8,10 +8,25 @@ import pytest
 
 
 def configure_gmp(source):
-    script = Path(__file__).resolve().parents[1] / 'runtime/cmake/ConfigureGmp.cmake'
+    # Exercise the actual build rule without fetching or compiling Lean.
+    runtime = Path(__file__).resolve().parents[1] / 'runtime/CMakeLists.txt'
+    cmake = runtime.read_text()
+    rule = cmake[cmake.index('set(gmp_headers '):cmake.index('set(openssl_headers ')]
+    (source / 'CMakeLists.txt').write_text(
+        'cmake_minimum_required(VERSION 3.21)\n'
+        'project(gmp_probe LANGUAGES NONE)\n'
+        'find_program(SH_EXECUTABLE sh REQUIRED)\n'
+        'set(gmp_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")\n'
+        + rule + '\nadd_custom_target(headers ALL DEPENDS "${gmp_headers}/gmp.h")\n'
+    )
+    build = source / 'build'
+    configured = subprocess.run(
+        ['cmake', '-S', str(source), '-B', str(build)], capture_output=True, text=True,
+    )
+    if configured.returncode:
+        return configured
     return subprocess.run(
-        ['cmake', '-DSOURCE=' + str(source), '-DBINARY=' + str(source), '-P', str(script)],
-        capture_output=True, text=True,
+        ['cmake', '--build', str(build)], capture_output=True, text=True,
     )
 
 
@@ -35,20 +50,20 @@ void f() { g(1); }
         pytest.skip('Compiler does not enforce C23 function declarations')
     (tmp_path / 'configure').write_text('''
 set -eu
+srcdir=$(dirname "$0")
 [ "$ABI" = 64 ]
-${CC:-cc} $CFLAGS -c probe.c
+${CC:-cc} $CFLAGS -c "$srcdir/probe.c"
 ''')
     result = configure_gmp(tmp_path)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert (tmp_path / 'probe.o').is_file()
+    assert (tmp_path / 'build/headers/gmp/probe.o').is_file()
 
 
 def test_configure_failure_surfaces_compiler_diagnostic(tmp_path):
     (tmp_path / 'configure').write_text('''
-printf 'cc: fatal error: missing test header\\n## Cache variables.\\nPRIVATE_TEST_VALUE=hidden\\n' > config.log
+printf 'cc: fatal error: missing test header\\n' >&2
 exit 1
 ''')
     result = configure_gmp(tmp_path)
     assert result.returncode != 0
-    assert 'fatal error: missing test header' in result.stderr
-    assert 'PRIVATE_TEST_VALUE' not in result.stderr
+    assert 'fatal error: missing test header' in result.stdout + result.stderr

@@ -21,21 +21,12 @@ if(NOT PYLE_BUILD_JOBS MATCHES "^[1-9][0-9]*$")
 endif()
 option(PYLE_PATCH_TASKS "Enable the experimental completed-task patch" "$ENV{PYLE_PATCH_TASKS}")
 set(PYLE_RUNTIME_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/runtime" CACHE PATH "Patched runtime output directory")
-set(PYLE_PATCH_CACHE "$ENV{PYLE_PATCH_CACHE}" CACHE PATH "Downloaded runtime build inputs")
-if(NOT PYLE_PATCH_CACHE)
-  if(DEFINED ENV{XDG_CACHE_HOME})
-    set(PYLE_PATCH_CACHE "$ENV{XDG_CACHE_HOME}/pyle/patch-inputs")
-  else()
-    set(PYLE_PATCH_CACHE "$ENV{HOME}/.cache/pyle/patch-inputs")
-  endif()
-endif()
-
 find_program(ELAN_EXECUTABLE elan REQUIRED)
 find_program(PATCH_EXECUTABLE patch REQUIRED)
 find_program(AR_EXECUTABLE ar REQUIRED)
 find_program(MAKE_EXECUTABLE NAMES gmake make REQUIRED)
 find_program(PERL_EXECUTABLE perl REQUIRED)
-find_program(CC_EXECUTABLE cc REQUIRED)
+find_program(SH_EXECUTABLE sh REQUIRED)
 execute_process(COMMAND "${CMAKE_COMMAND}" -E env "ELAN_TOOLCHAIN=leanprover/lean4:v${LEAN_VERSION}"
     "${ELAN_EXECUTABLE}" which lean OUTPUT_VARIABLE LEAN_EXECUTABLE
     OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
@@ -52,21 +43,37 @@ if(NOT compiler_version MATCHES "clang version 22\\.1\\.4")
   message(FATAL_ERROR "Expected the official Lean toolchain with Clang 22.1.4")
 endif()
 
-include(cmake/FetchSource.cmake)
+include(FetchContent)
+if(POLICY CMP0135)
+  cmake_policy(SET CMP0135 NEW)
+endif()
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/sources.json" manifest)
 foreach(name lean mimalloc libcxx libuv gmp openssl)
-  pyle_fetch_source(${name})
+  string(JSON url GET "${manifest}" "${name}" url)
+  string(JSON sha GET "${manifest}" "${name}" sha256)
+  # Fetch sources only; do not add the dependencies' own CMake projects.
+  FetchContent_Declare(${name} URL "${url}" URL_HASH "SHA256=${sha}"
+    TLS_VERIFY ON SOURCE_SUBDIR pyle-source-only)
 endforeach()
+FetchContent_MakeAvailable(lean mimalloc libcxx libuv gmp openssl)
+set(libcxx_SOURCE_DIR "${libcxx_SOURCE_DIR}/libcxx")
 
-# Generate dependency headers in the build tree; cached sources stay pristine.
+# Generate dependency headers in the build tree; downloaded sources stay pristine.
 set(libcxx_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/libcxx")
 set(SOURCE "${libcxx_SOURCE_DIR}")
 set(OUTPUT "${libcxx_headers}")
 include(configure-libcxx.cmake)
 set(gmp_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/gmp")
+file(MAKE_DIRECTORY "${gmp_headers}")
+# GMP 6.3's configure probes require pre-C23 function declarations.
+set(gmp_cflags "$ENV{CFLAGS}")
+if(gmp_cflags STREQUAL "")
+  set(gmp_cflags "-O2")
+endif()
 add_custom_command(OUTPUT "${gmp_headers}/gmp.h"
-  COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${gmp_SOURCE_DIR}" "-DBINARY=${gmp_headers}"
-          -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConfigureGmp.cmake"
-  DEPENDS "${gmp_SOURCE_DIR}/configure" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ConfigureGmp.cmake"
+  COMMAND "${CMAKE_COMMAND}" -E env "ABI=64" "CFLAGS=${gmp_cflags} -std=gnu17"
+          "${SH_EXECUTABLE}" "${gmp_SOURCE_DIR}/configure" --disable-shared --disable-assembly
+  WORKING_DIRECTORY "${gmp_headers}" DEPENDS "${gmp_SOURCE_DIR}/configure"
   COMMENT "Generating GMP headers (C17, 64-bit ABI)" VERBATIM)
 set(openssl_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/openssl")
 file(MAKE_DIRECTORY "${openssl_headers}")

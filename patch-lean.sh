@@ -11,7 +11,6 @@ Lean runtime. Requires the official Lean 4.34.0 x86_64 Linux toolchain via elan.
 
 Environment:
   PYLE_LEAN_RUNTIME_DIR  Output directory (default: build/lean-runtime-4.34.0)
-  PYLE_PATCH_CACHE       Download cache (default: ~/.cache/pyle/patch-inputs)
   PYLE_BUILD_JOBS        Parallel compiler jobs (default: 8)
   PYLE_PATCH_TASKS=1     Enable the experimental completed-task patch
   LEAN_VERSION          Must be 4.34.0 (the default)

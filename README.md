@@ -51,7 +51,9 @@ checksum-pinned Lean, mimalloc, libc++, GMP, libuv, and OpenSSL sources, generat
 the dependency headers, and builds a private patched `libleanshared.so`.
 It reuses the installed Lean archives rather than rebuilding the entire compiler.
 No system development packages, custom header paths, or administrator privileges
-are needed. Downloads and generated headers are cached for subsequent builds.
+are needed. CMake manages dependency downloads in the build directory and reuses
+them when that directory is retained. Fresh isolated wheel builds download them
+again.
 
 The runtime wheel contains the shared library and its Lean version/commit metadata.
 `import pyle` automatically loads it before the native extension. No separate
