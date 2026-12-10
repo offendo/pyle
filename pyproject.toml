@@ -8,7 +8,7 @@ requires = [
 
 [project]
 name = "pyle"
-version = "0.1.0"
+version = "1.0.0"
 description = "Python bindings for a Lean 4 interpreter"
 readme = "README.md"
 authors = [

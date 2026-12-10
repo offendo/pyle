@@ -137,12 +137,25 @@ To try a release build, commit the workflow and supporting files, then select
 **Release wheels → Run workflow** in GitHub Actions. Manual runs upload wheel
 artifacts without publishing a release.
 
-To publish, push a tag matching Pyle's version in `pyproject.toml`:
+To publish, bump Pyle's version with uv, commit it, and push to `main`:
 
 ```sh
-git tag v0.1.0
-git push origin v0.1.0
+uv version --bump patch
+git add pyproject.toml uv.lock
+git commit -m "Bump Pyle version"
+git push origin main
 ```
+
+The workflow compares `project.version` in `pyproject.toml` before and after the
+push. If it changed, the workflow creates the matching `v<version>` tag at the
+pushed commit, then builds and publishes in the same workflow run. Other edits to
+`pyproject.toml` do not start a release build. Changing only the runtime's version
+does not create a release; bump Pyle's version as well when releasing that change.
+
+Manual `v<version>` tag pushes remain supported. Tags are never moved to a different
+commit. If a build fails after the tag is created, rerun the failed workflow to
+retry that release. Manual **Run workflow** builds continue to skip publication.
+No personal access token or additional tagging script is required.
 
 The workflow publishes both wheels for each architecture plus `SHA256SUMS` only
 after every matrix job succeeds. The runtime's version must match the exact
