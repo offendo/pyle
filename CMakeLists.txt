@@ -201,6 +201,26 @@ if(PYLE_PORTABLE_WHEEL)
     install(DIRECTORY "${LEAN_LIB_DIR}/" DESTINATION pyle/lean/lib/lean
         FILES_MATCHING PATTERN "*.olean*" PATTERN "*.ir" PATTERN "*.ir.sig"
         PATTERN "*.so*" PATTERN "*.dylib")
+    if(APPLE)
+        # Lean's dylibs refer to siblings via @rpath but do not supply their own
+        # search path. Fix only the wheel copies so delocate and dyld can find
+        # them, then renew the signatures required on Apple Silicon.
+        install(CODE [[
+            file(GLOB lean_dylibs "${CMAKE_INSTALL_PREFIX}/pyle/lean/lib/lean/*.dylib")
+            foreach(library IN LISTS lean_dylibs)
+                execute_process(COMMAND /usr/bin/otool -l "${library}"
+                    OUTPUT_VARIABLE load_commands COMMAND_ERROR_IS_FATAL ANY)
+                if(NOT load_commands MATCHES "path @loader_path \\(offset")
+                    execute_process(COMMAND /usr/bin/install_name_tool
+                        -add_rpath "@loader_path" "${library}" COMMAND_ERROR_IS_FATAL ANY)
+                    execute_process(COMMAND /usr/bin/codesign --force --sign - "${library}"
+                        COMMAND_ERROR_IS_FATAL ANY)
+                endif()
+                execute_process(COMMAND /usr/bin/otool -L "${library}"
+                    COMMAND_ERROR_IS_FATAL ANY)
+            endforeach()
+        ]])
+    endif()
     install(FILES "${LEAN_PREFIX}/LICENSE" "${LEAN_PREFIX}/LICENSES" DESTINATION pyle/lean)
     set(PYLE_PYTHON_LEAN_PREFIX "None")
 else()
