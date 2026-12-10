@@ -19,6 +19,9 @@ jobs:
         env:
           LEAN_ARCHIVE: lean-4.34.0-${{ matrix.suffix }}
         run: |
+          if [[ "$(uname -m)" == x86_64 ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          fi
           curl -sSfL "https://github.com/leanprover/lean4/releases/download/v4.34.0/$LEAN_ARCHIVE.tar.zst" |
             tar -xf - -C "$RUNNER_TEMP" --include '*/lib/lean/libLake_shared.dylib'
           library="$RUNNER_TEMP/$LEAN_ARCHIVE/lib/lean/libLake_shared.dylib"
