@@ -201,6 +201,42 @@ if(PYLE_PORTABLE_WHEEL)
     install(DIRECTORY "${LEAN_LIB_DIR}/" DESTINATION pyle/lean/lib/lean
         FILES_MATCHING PATTERN "*.olean*" PATTERN "*.ir" PATTERN "*.ir.sig"
         PATTERN "*.so*" PATTERN "*.dylib")
+    if(APPLE)
+        # Lean's dylibs refer to siblings via @rpath without a search path.
+        # Use direct sibling references in the wheel copies. Their headers have
+        # little spare space, so shorten the install ID before changing paths.
+        install(CODE [[
+            file(GLOB lean_dylibs "${CMAKE_INSTALL_PREFIX}/pyle/lean/lib/lean/*.dylib")
+            foreach(library IN LISTS lean_dylibs)
+                execute_process(COMMAND /usr/bin/otool -L "${library}"
+                    OUTPUT_VARIABLE dependency_info COMMAND_ERROR_IS_FATAL ANY)
+                # Skip the filename and the dylib's own install ID. Empty Lean
+                # stubs have no sibling dependencies and no room for an rpath.
+                string(REPLACE "\n" ";" dependencies "${dependency_info}")
+                list(REMOVE_AT dependencies 0 1)
+                if(dependencies MATCHES "@rpath/")
+                    execute_process(COMMAND /usr/bin/otool -l "${library}"
+                        OUTPUT_VARIABLE load_commands COMMAND_ERROR_IS_FATAL ANY)
+                    get_filename_component(library_id "${library}" NAME_WE)
+                    string(REGEX REPLACE "_shared$" "" library_id "${library_id}")
+                    set(repair_args -id "${library_id}")
+                    string(REGEX MATCHALL "@rpath/[^ \t\n;]+" sibling_dependencies "${dependencies}")
+                    foreach(dependency IN LISTS sibling_dependencies)
+                        string(REPLACE "@rpath/" "@loader_path/" sibling "${dependency}")
+                        list(APPEND repair_args -change "${dependency}" "${sibling}")
+                    endforeach()
+                    execute_process(COMMAND /usr/bin/install_name_tool ${repair_args} "${library}"
+                        COMMAND_ERROR_IS_FATAL ANY)
+                    if(load_commands MATCHES "cmd LC_CODE_SIGNATURE")
+                        execute_process(COMMAND /usr/bin/codesign --force --sign - "${library}"
+                            COMMAND_ERROR_IS_FATAL ANY)
+                    endif()
+                    message(STATUS "Fixed sibling-library references in ${library}")
+                endif()
+                message("${dependency_info}")
+            endforeach()
+        ]])
+    endif()
     install(FILES "${LEAN_PREFIX}/LICENSE" "${LEAN_PREFIX}/LICENSES" DESTINATION pyle/lean)
     set(PYLE_PYTHON_LEAN_PREFIX "None")
 else()

@@ -2,9 +2,8 @@ name: Release wheels
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci-tests]
     tags: ["v*"]
-    paths: [pyproject.toml]
   workflow_dispatch:
 
 permissions:
@@ -48,8 +47,10 @@ jobs:
           runtime = tomllib.loads(Path("runtime/pyproject.toml").read_text())["project"]
           tag = "v" + project["version"]
           build = True
-          publish = os.environ["GITHUB_EVENT_NAME"] == "push"
           ref = os.environ["GITHUB_REF"]
+          publish = os.environ["GITHUB_EVENT_NAME"] == "push" and (
+              ref == "refs/heads/main" or ref.startswith("refs/tags/")
+          )
 
           if publish and ref.startswith("refs/heads/"):
               before = os.environ["PREVIOUS_SHA"]
@@ -104,7 +105,8 @@ jobs:
           - { runner: ubuntu-24.04, platform: linux, arch: x86_64 }
           - { runner: ubuntu-24.04-arm, platform: linux, arch: aarch64 }
           - { runner: macos-15-intel, platform: macos, arch: x86_64 }
-          - { runner: macos-15, platform: macos, arch: arm64 }
+          # The native ARM image is newer; wheel deployment remains macOS 15.
+          - { runner: macos-26, platform: macos, arch: arm64 }
     env:
       CIBW_ARCHS: ${{ matrix.arch }}
     steps:
@@ -137,7 +139,7 @@ jobs:
           retention-days: 7
 
   publish:
-    if: needs.prepare.outputs.publish == 'true'
+    if: github.ref != 'refs/heads/ci-tests' && needs.prepare.outputs.publish == 'true'
     needs: [prepare, build]
     runs-on: ubuntu-24.04
     permissions:
