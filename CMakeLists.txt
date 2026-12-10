@@ -202,9 +202,9 @@ if(PYLE_PORTABLE_WHEEL)
         FILES_MATCHING PATTERN "*.olean*" PATTERN "*.ir" PATTERN "*.ir.sig"
         PATTERN "*.so*" PATTERN "*.dylib")
     if(APPLE)
-        # Lean's dylibs refer to siblings via @rpath but do not supply their own
-        # search path. Fix only the wheel copies so delocate and dyld can find
-        # them, then renew the signatures required on Apple Silicon.
+        # Lean's dylibs refer to siblings via @rpath without a search path.
+        # Use direct sibling references in the wheel copies. Their headers have
+        # little spare space, so shorten the install ID before changing paths.
         install(CODE [[
             file(GLOB lean_dylibs "${CMAKE_INSTALL_PREFIX}/pyle/lean/lib/lean/*.dylib")
             foreach(library IN LISTS lean_dylibs)
@@ -217,15 +217,20 @@ if(PYLE_PORTABLE_WHEEL)
                 if(dependencies MATCHES "@rpath/")
                     execute_process(COMMAND /usr/bin/otool -l "${library}"
                         OUTPUT_VARIABLE load_commands COMMAND_ERROR_IS_FATAL ANY)
-                    if(NOT load_commands MATCHES "path @loader_path \\(offset")
-                        execute_process(COMMAND /usr/bin/install_name_tool
-                            -add_rpath "@loader_path" "${library}" COMMAND_ERROR_IS_FATAL ANY)
-                        if(load_commands MATCHES "cmd LC_CODE_SIGNATURE")
-                            execute_process(COMMAND /usr/bin/codesign --force --sign - "${library}"
-                                COMMAND_ERROR_IS_FATAL ANY)
-                        endif()
-                        message(STATUS "Added sibling-library search path to ${library}")
+                    get_filename_component(library_name "${library}" NAME)
+                    set(repair_args -id "${library_name}")
+                    string(REGEX MATCHALL "@rpath/[^ \t\n;]+" sibling_dependencies "${dependencies}")
+                    foreach(dependency IN LISTS sibling_dependencies)
+                        string(REPLACE "@rpath/" "@loader_path/" sibling "${dependency}")
+                        list(APPEND repair_args -change "${dependency}" "${sibling}")
+                    endforeach()
+                    execute_process(COMMAND /usr/bin/install_name_tool ${repair_args} "${library}"
+                        COMMAND_ERROR_IS_FATAL ANY)
+                    if(load_commands MATCHES "cmd LC_CODE_SIGNATURE")
+                        execute_process(COMMAND /usr/bin/codesign --force --sign - "${library}"
+                            COMMAND_ERROR_IS_FATAL ANY)
                     endif()
+                    message(STATUS "Fixed sibling-library references in ${library}")
                 endif()
                 message("${dependency_info}")
             endforeach()
