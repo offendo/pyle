@@ -8,7 +8,7 @@ requires = [
 
 [project]
 name = "pyle"
-version = "1.0.0"
+version = "1.0.1"
 description = "Python bindings for a Lean 4 interpreter"
 readme = "README.md"
 authors = [
@@ -80,7 +80,16 @@ before-all = [
     "(command -v elan >/dev/null 2>&1 || (curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none))",
     "elan toolchain install leanprover/lean4:v4.34.0",
 ]
-environment = { PATH = "$HOME/.elan/bin:$PATH", ELAN_TOOLCHAIN = "leanprover/lean4:v4.34.0", PYLE_BUILD_JOBS = "4", CMAKE_BUILD_PARALLEL_LEVEL = "4", MACOSX_DEPLOYMENT_TARGET = "15.0" }
+
+[tool.cibuildwheel.macos.environment]
+PATH = "$HOME/.elan/bin:$PATH"
+ELAN_TOOLCHAIN = "leanprover/lean4:v4.34.0"
+PYLE_BUILD_JOBS = "4"
+CMAKE_BUILD_PARALLEL_LEVEL = "4"
+MACOSX_DEPLOYMENT_TARGET = "15.0"
+# cibuildwheel 3.4 otherwise supplies a macOS 11/10.9 platform tag, which takes
+# precedence over MACOSX_DEPLOYMENT_TARGET in scikit-build-core. Builds are native.
+_PYTHON_HOST_PLATFORM = "macosx-15.0-$(uname -m)"
 
 [tool.uv.workspace]
 members = ["runtime"]
