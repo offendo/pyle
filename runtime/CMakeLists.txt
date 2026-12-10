@@ -140,7 +140,10 @@ if(APPLE)
   set(runtime_cxx "${APPLE_CXX_EXECUTABLE}")
   execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE sdk
       OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
-  set(deployment_target "$ENV{MACOSX_DEPLOYMENT_TARGET}")
+  set(deployment_target "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+  if(NOT deployment_target)
+    set(deployment_target "$ENV{MACOSX_DEPLOYMENT_TARGET}")
+  endif()
   if(NOT deployment_target)
     set(deployment_target "15.0")
   endif()
@@ -204,20 +207,30 @@ set(libraries "${LEAN_PREFIX}/lib/lean/libInit.a" "${LEAN_PREFIX}/lib/lean/libSt
     "${LEAN_PREFIX}/lib/lean/libLean.a" "${cpp_archive}")
 if(APPLE)
   set(runtime_name libleanshared.dylib)
+  # leanc -shared adds -lLake_shared on macOS. This library is the Lean runtime
+  # itself, so link it directly rather than pulling in Lake and stock Lean.
+  set(runtime_linker "${APPLE_CXX_EXECUTABLE}")
+  set(link_flags -dynamiclib -isysroot "${sdk}")
   foreach(library IN LISTS libraries)
     list(APPEND link_flags "-Wl,-force_load,${library}")
   endforeach()
   list(APPEND link_flags ${runtime_objects} "-mmacosx-version-min=${deployment_target}"
       "-Wl,-install_name,@rpath/${runtime_name}" -Wl,-headerpad_max_install_names -lc++)
+  # Use the matching release's static dependencies; do not pick up Homebrew dylibs.
+  foreach(dependency gmp uv ssl crypto)
+    list(APPEND libraries "${LEAN_PREFIX}/lib/lib${dependency}.a")
+    list(APPEND link_flags "${LEAN_PREFIX}/lib/lib${dependency}.a")
+  endforeach()
 else()
   set(runtime_name libleanshared.so)
+  set(runtime_linker "${LEANC}")
   list(APPEND libraries "${LEAN_PREFIX}/lib/libc++.a" "${LEAN_PREFIX}/lib/libc++abi.a")
-  set(link_flags -Wl,--whole-archive ${libraries} ${runtime_objects} -Wl,--no-whole-archive
-      "-Wl,-soname,${runtime_name}" -ldl -lm)
+  set(link_flags -shared -Wl,--whole-archive ${libraries} ${runtime_objects} -Wl,--no-whole-archive
+      "-Wl,-soname,${runtime_name}" -ldl -lm -lgmp -luv -lssl -lcrypto)
 endif()
 set(runtime_library "${PYLE_RUNTIME_OUTPUT_DIR}/${runtime_name}")
 add_custom_command(OUTPUT "${runtime_library}"
-  COMMAND "${LEANC}" -shared -o "${runtime_library}" ${link_flags} -lgmp -luv -lssl -lcrypto
+  COMMAND "${runtime_linker}" -o "${runtime_library}" ${link_flags}
   DEPENDS ${libraries} ${runtime_objects} COMMENT "Linking patched Lean runtime" VERBATIM)
 add_custom_target(patched_runtime ALL DEPENDS "${runtime_library}")
 file(CONFIGURE OUTPUT "${PYLE_RUNTIME_OUTPUT_DIR}/runtime.json" CONTENT
