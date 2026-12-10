@@ -54,13 +54,15 @@ cmake.define.PYLE_PORTABLE_WHEEL = "ON"
 build = "cp313-*"
 skip = "*-musllinux_* *-win*"
 archs = ["native"]
-build-frontend = "uv"
+# The direct uv frontend passes --python=python, which collides with our python/
+# source directory. build[uv] uses explicit interpreter paths for isolated builds.
+build-frontend = "build[uv]"
 environment = { PATH = "$HOME/.elan/bin:$PATH", ELAN_TOOLCHAIN = "leanprover/lean4:v4.34.0", PYLE_BUILD_JOBS = "4", CMAKE_BUILD_PARALLEL_LEVEL = "4" }
 test-command = [
     "python \"{project}/tests/smoke_install.py\" --portable --runtime stock",
-    "uv pip install --python python --no-index --no-deps --find-links=\"{project}/wheelhouse/runtime\" pyle-lean-runtime",
+    "uv pip install --python \"$(command -v python)\" --no-index --no-deps --find-links=\"{project}/wheelhouse/runtime\" pyle-lean-runtime",
     "python \"{project}/tests/smoke_install.py\" --portable --runtime patched",
-    "uv pip uninstall --python python pyle-lean-runtime",
+    "uv pip uninstall --python \"$(command -v python)\" pyle-lean-runtime",
     "python \"{project}/tests/smoke_install.py\" --portable --runtime stock",
 ]
 

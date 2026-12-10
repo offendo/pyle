@@ -120,7 +120,10 @@ The patches, checksum manifest, and Linux libc++ configuration remain together
 under `runtime/`. There are no custom shell build wrappers or separate release
 Python scripts.
 
-cibuildwheel uses uv as its build frontend. It supplies manylinux containers on
+cibuildwheel uses `build[uv]`: the standard Python build frontend with uv installing
+isolated build dependencies. This avoids interpreting the repository's `python/`
+source directory as a Python interpreter. Local `uv build` commands are unchanged.
+It supplies manylinux containers on
 Linux, repairs wheel dependencies with auditwheel or delocate, and runs the
 installed-wheel checks. Each platform builds the companion runtime first, then
 checks Pyle with the stock runtime, with the patched runtime, and after removing
