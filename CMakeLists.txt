@@ -212,15 +212,18 @@ if(PYLE_PORTABLE_WHEEL)
                     OUTPUT_VARIABLE dependency_info COMMAND_ERROR_IS_FATAL ANY)
                 # Skip the filename and the dylib's own install ID. Empty Lean
                 # stubs have no sibling dependencies and no room for an rpath.
-                string(REGEX REPLACE "^[^\n]*\n[^\n]*\n" "" dependencies "${dependency_info}")
+                string(REPLACE "\n" ";" dependencies "${dependency_info}")
+                list(REMOVE_AT dependencies 0 1)
                 if(dependencies MATCHES "@rpath/")
                     execute_process(COMMAND /usr/bin/otool -l "${library}"
                         OUTPUT_VARIABLE load_commands COMMAND_ERROR_IS_FATAL ANY)
                     if(NOT load_commands MATCHES "path @loader_path \\(offset")
                         execute_process(COMMAND /usr/bin/install_name_tool
                             -add_rpath "@loader_path" "${library}" COMMAND_ERROR_IS_FATAL ANY)
-                        execute_process(COMMAND /usr/bin/codesign --force --sign - "${library}"
-                            COMMAND_ERROR_IS_FATAL ANY)
+                        if(load_commands MATCHES "cmd LC_CODE_SIGNATURE")
+                            execute_process(COMMAND /usr/bin/codesign --force --sign - "${library}"
+                                COMMAND_ERROR_IS_FATAL ANY)
+                        endif()
                         message(STATUS "Added sibling-library search path to ${library}")
                     endif()
                 endif()
