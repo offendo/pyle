@@ -1,3 +1,7 @@
 # Generated from the toolchain used to build the native extension.
 LEAN_VERSION = "@PYLE_LEAN_VERSION@"
 LEAN_GITHASH = "@PYLE_LEAN_GITHASH@"
+# None selects the bundled, relocatable sysroot in portable wheels.
+LEAN_PREFIX = @PYLE_PYTHON_LEAN_PREFIX@
+# Optional development override, never set in portable wheels.
+LEAN_RUNTIME_DIR = @PYLE_PYTHON_RUNTIME_DIR@

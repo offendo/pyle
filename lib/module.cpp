@@ -136,7 +136,9 @@ py::tuple py_parse_header_and_body(const std::string &s) {
   return py::make_tuple(header, body);
 }
 
-void initialize() {
+void initialize(const std::string &lean_prefix) {
+  static bool initialized = false;
+  if (initialized) return;
   lean_initialize();
   calling_thread.initialized = true;
   // lean_initialize_runtime_module();
@@ -153,19 +155,20 @@ void initialize() {
   }
   lean_init_task_manager();
   lean_io_mark_end_initialization();
-  lean_object *path_result = pyle_init_search_path(lean_mk_string(PYLE_LEAN_PREFIX));
+  lean_object *path_result = pyle_init_search_path(lean_mk_string(lean_prefix.c_str()));
   if (!lean_io_result_is_ok(path_result)) {
     lean_io_result_show_error(path_result);
     lean_dec(path_result);
     throw std::runtime_error("Could not initialize Pyle module search paths");
   }
   lean_dec(path_result);
+  initialized = true;
 }
 
 } // namespace pyle
 
 PYBIND11_MODULE(_native, m) {
-  pyle::initialize();
+  m.def("_initialize", &pyle::initialize);
   m.doc() = "Python interface for a Lean interpreter.";
 
   m.def(

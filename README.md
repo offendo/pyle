@@ -1,32 +1,23 @@
 # pyle: Python Lean Evaluator
 
-Native Python bindings for Lean code evaluation.
+Python bindings for Lean code evaluation, with an optional patched Lean runtime.
 
 ## Install
 
-First install the matching Lean toolchain with elan:
+Download the wheels matching your platform and Python version from
+[GitHub Releases](https://github.com/offendo/pyle/releases). For stock Pyle:
 
 ```sh
-elan toolchain install leanprover/lean4:v4.34.0
+uv pip install ./pyle-*.whl
 ```
 
-Then install Pyle with uv:
+To enable patches, also install the matching companion wheel:
 
 ```sh
-uv pip install "pyle @ git+https://github.com/offendo/pyle"
-# Or add it to a uv project:
-uv add "pyle @ git+https://github.com/offendo/pyle"
+uv pip install ./pyle_lean_runtime-*.whl
 ```
 
-To use the patched Lean runtime, include the `patched` extra instead:
-
-```sh
-uv pip install "pyle[patched] @ git+https://github.com/offendo/pyle"
-# Or:
-uv add "pyle[patched] @ git+https://github.com/offendo/pyle"
-```
-
-Both installations use the same Python API:
+Both use the same API:
 
 ```python
 import json
@@ -36,74 +27,153 @@ response, duration_ms, cache = pyle.evaluate("import Lean\n#eval 2 + 2")
 print(json.loads(response))
 ```
 
-Source installs require Git and a C/C++ compiler with C++17 support. The patched
-extra additionally requires Bash, Make, Perl, `patch`, and `ar`. Python build
-dependencies and CMake are provisioned by the build backend. First builds
-require network access. Stock installs support Linux and macOS; the patched
-extra currently supports the official Lean 4.34.0 **x86_64 Linux** toolchain only.
-Windows source installs are not supported.
+Pyle automatically selects the patched runtime when its companion package is
+installed. The `patched` extra expresses the same dependency as
+`pyle-lean-runtime==4.34.0.1`; pip can resolve it when the companion wheel is
+available on the configured index or through `--find-links`. Wheels can also be
+installed directly using their GitHub Release asset URLs.
 
-## What the patched extra does
+The release configuration targets **CPython 3.13** on:
 
-The extra installs the companion `pyle-lean-runtime` package from this repository's
-`runtime/` directory. During its wheel build CMake downloads
-checksum-pinned Lean, mimalloc, libc++, GMP, libuv, and OpenSSL sources, generates
-the dependency headers, and builds a private patched `libleanshared.so`.
-It reuses the installed Lean archives rather than rebuilding the entire compiler.
-No system development packages, custom header paths, or administrator privileges
-are needed. CMake manages dependency downloads in the build directory and reuses
-them when that directory is retained. Fresh isolated wheel builds download them
-again.
+| Platform | Architecture | Minimum system target |
+| --- | --- | --- |
+| Linux | x86_64 | glibc 2.34 |
+| Linux | ARM64 / aarch64 | glibc 2.34 |
+| macOS | Intel / x86_64 | macOS 15 |
+| macOS | Apple Silicon / arm64 | macOS 15 |
 
-The runtime wheel contains the shared library and its Lean version/commit metadata.
-`import pyle` automatically loads it before the native extension. No separate
-import, environment setup, or shell script invocation is required. Incompatible
-runtime/toolchain combinations raise an import error. The installed elan toolchain
-is left untouched. If another Lean runtime has already loaded in the process,
-start a fresh process before importing Pyle.
+These are the configured release targets; the new ARM and macOS runtime paths
+still need their first CI builds. Windows, 32-bit ARM, and universal2 wheels are
+not configured. Additional Python versions can be added to `tool.cibuildwheel.build`.
 
-The symbol-cache patch is enabled by default. The experimental completed-task
-patch is opt-in (`PYLE_PATCH_TASKS=1` during the runtime build) because benchmarks
-have shown a serial performance regression. If changing that build option for
-an existing install, rebuild/reinstall `pyle-lean-runtime` with caching disabled.
-
-Pyle still uses the Lean installation selected at build time for standard module
-lookup. Keep it installed at the same location. These source-built wheels depend
-on the local toolchain and are not portable PyPI wheels. Rebuild if the toolchain
-moves or changes. Changing the active elan default does not change the toolchain
-used by an existing installation.
-
-## Other Lean projects and Mathlib
-
-Pyle respects `LEAN_PATH`. For Mathlib or another project's modules, use a project
-with the same Lean version, build its modules (or fetch its Mathlib cache), then:
-
-```sh
-lake env python your_script.py
-```
-
-Installing Pyle does not bundle Mathlib's compiled modules. Pyle can evaluate
-standard Lean code from any directory without `lake env`.
+Portable wheels include Lean's shared libraries, standard compiled modules, IR,
+and upstream license notices. They do not require an external Lean installation
+at runtime and do not bundle Mathlib. The full standard module tree makes the
+Pyle wheel large.
 
 ## Build locally
 
-```sh
-uv build
-# Build the optional runtime package separately:
-uv build runtime
-```
-
-For a standalone patched runtime build, use CMake directly:
+Install the matching toolchain first:
 
 ```sh
-cmake -S runtime -B build/patched-runtime
-cmake --build build/patched-runtime --parallel 8
+elan toolchain install leanprover/lean4:v4.34.0
 ```
 
-The shared library and metadata are written to `build/patched-runtime/runtime/`.
-CMake manages downloads, header generation, patching, incremental compilation,
-linking, and installation. `./patch-lean.sh` is an optional convenience wrapper
-around these same two commands. `./patch-lean.sh --help` lists environment overrides
-for the output directory, download cache, parallel jobs, and experimental patch. The
-manual `PYLE_LEAN_RUNTIME_DIR` CMake override remains available for development;
-normal `[patched]` installs do not need it.
+Then use uv:
+
+```sh
+uv build                         # Pyle source distribution and wheel
+uv build --all-packages --wheel   # Pyle and patched-runtime wheels
+uv build runtime                 # Patched runtime source distribution and wheel
+```
+
+The repository is a uv workspace containing both packages. uv calls
+scikit-build-core, which runs CMake and packages its installed files into a wheel.
+Pyle's CMake build invokes Lake. The runtime's CMake build downloads checksum-pinned
+sources, applies the patches to private copies, and links against the matching
+Lean release archives. It leaves the installed toolchain untouched.
+
+Builds require Git and native build tools. The runtime also requires Make, Perl,
+`patch`, and an archive tool. On macOS, install Xcode Command Line Tools. Python
+build dependencies and CMake are provided by the build backend. Initial builds
+need network access. `PYLE_BUILD_JOBS` limits parallel runtime compilation.
+
+Wheel builds bundle Lean by default on the four supported platform/architecture
+combinations. Local wheels use the host's ABI baseline; they are not automatically
+repaired or certified as manylinux wheels. For a small development wheel that
+uses the existing Lean installation:
+
+```sh
+uv build --wheel -Ccmake.define.PYLE_PORTABLE_WHEEL=OFF
+```
+
+Editable installs also use the external toolchain. Keep that toolchain installed
+at the same path. The development-only `PYLE_LEAN_RUNTIME_DIR` override requires
+`PYLE_PORTABLE_WHEEL=OFF` when building a wheel.
+
+For a standalone patched-runtime build:
+
+```sh
+cmake -S runtime -B build/runtime
+cmake --build build/runtime --parallel 4
+```
+
+The output is `build/runtime/runtime/libleanshared.so` on Linux or
+`libleanshared.dylib` on macOS, with version/commit metadata. The symbol-cache patch
+is the default. The experimental completed-task patch is local-build opt-in via
+`PYLE_PATCH_TASKS=1` and is not enabled for releases.
+
+## Release builds
+
+The build responsibilities are kept in these files:
+
+| File | Responsibility |
+| --- | --- |
+| `pyproject.toml` | Pyle metadata, uv workspace, and shared cibuildwheel settings |
+| `CMakeLists.txt` | Lake build, Python extension, and bundled Lean installation |
+| `runtime/pyproject.toml` | Python-independent patched-runtime wheel |
+| `runtime/CMakeLists.txt` | Dependency downloads, patching, compilation, and linking |
+| `.github/workflows/release.yml` | Native runner matrix and GitHub Release upload |
+| `tests/smoke_install.py` | Installed-wheel checks for stock and patched runtimes |
+
+The patches, checksum manifest, and Linux libc++ configuration remain together
+under `runtime/`. There are no custom shell build wrappers or separate release
+Python scripts.
+
+cibuildwheel uses uv as its build frontend. It supplies manylinux containers on
+Linux, repairs wheel dependencies with auditwheel or delocate, and runs the
+installed-wheel checks. Each platform builds the companion runtime first, then
+checks Pyle with the stock runtime, with the patched runtime, and after removing
+the companion package. The smoke check removes Lean/project environment overrides
+and hides Lean and compiler commands from its process's PATH.
+
+All four architectures use native GitHub runners, rather than cross compilation
+or emulation. Linux uses manylinux 2.34 because Lean 4.34's bundled compiler needs
+a newer glibc than manylinux 2.28 provides. macOS wheels target version 15 to match
+the upstream release build environment. The runtime uses bundled LLVM/libc++ on
+Linux and Apple Clang/system libc++ on macOS, following Lean's upstream build.
+
+To try a release build, commit the workflow and supporting files, then select
+**Release wheels → Run workflow** in GitHub Actions. Manual runs upload wheel
+artifacts without publishing a release.
+
+To publish, push a tag matching Pyle's version in `pyproject.toml`:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow publishes both wheels for each architecture plus `SHA256SUMS` only
+after every matrix job succeeds. The runtime's version must match the exact
+requirement in the `patched` extra; bump both when changing distributed patches.
+Existing releases are not overwritten. This setup uses direct GitHub Release
+asset URLs and does not need GitHub Pages.
+
+For local cibuildwheel builds, run on the intended architecture; Linux requires
+Docker. The workflow's two build commands can also be run locally:
+
+```sh
+CIBW_TEST_SKIP='*' uvx --from 'cibuildwheel[uv]==3.4.0' cibuildwheel runtime --config-file pyproject.toml --output-dir wheelhouse/runtime
+uvx --from 'cibuildwheel[uv]==3.4.0' cibuildwheel . --output-dir wheelhouse/pyle
+```
+
+The companion's checks are deferred to the second command so both installed
+wheels are exercised together.
+
+## Other Lean projects and Mathlib
+
+Pyle respects `LEAN_PATH`, read when Pyle is imported. Use a project built with
+Lean 4.34.0 and launch your Python interpreter through that project's Lake
+environment:
+
+```sh
+cd /path/to/lean-project
+lake build
+lake env /path/to/python-project/.venv/bin/python /path/to/python-project/main.py
+```
+
+For Mathlib, build the required modules or fetch the matching Mathlib cache first.
+Lake supplies import paths for the project and its dependencies; Pyle supplies
+its bundled standard library. Incompatible Lean/runtime versions raise an import
+error. Start a fresh Python process if a different Lean runtime was already loaded.

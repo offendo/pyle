@@ -1,4 +1,4 @@
-# ABI settings for the official Lean 4.34.0 x86_64 Linux toolchain's libc++.
+# ABI settings for the official Lean 4.34.0 Linux toolchains' bundled libc++.
 set(_LIBCPP_ABI_VERSION 1)
 set(_LIBCPP_ABI_NAMESPACE __1)
 foreach(feature HAS_THREADS HAS_MONOTONIC_CLOCK HAS_TERMINAL HAS_THREAD_API_PTHREAD

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(pyle_lean_runtime LANGUAGES NONE)
-if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
-  message(FATAL_ERROR "Pyle's patched extra currently supports x86_64 Linux only")
+if(NOT (CMAKE_SYSTEM_NAME MATCHES "^(Linux|Darwin)$" AND CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|aarch64|arm64)$"))
+  message(FATAL_ERROR "The patched runtime supports Linux and macOS on x86_64 and ARM64")
 endif()
 
 set(LEAN_VERSION "$ENV{LEAN_VERSION}")
@@ -21,15 +21,19 @@ if(NOT PYLE_BUILD_JOBS MATCHES "^[1-9][0-9]*$")
 endif()
 option(PYLE_PATCH_TASKS "Enable the experimental completed-task patch" "$ENV{PYLE_PATCH_TASKS}")
 set(PYLE_RUNTIME_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}/runtime" CACHE PATH "Patched runtime output directory")
-find_program(ELAN_EXECUTABLE elan REQUIRED)
+find_program(ELAN_EXECUTABLE elan)
+if(ELAN_EXECUTABLE)
+  execute_process(COMMAND "${CMAKE_COMMAND}" -E env "ELAN_TOOLCHAIN=leanprover/lean4:v${LEAN_VERSION}"
+      "${ELAN_EXECUTABLE}" which lean OUTPUT_VARIABLE LEAN_EXECUTABLE
+      OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+else()
+  # Release containers mount the official toolchain directly, without elan.
+  find_program(LEAN_EXECUTABLE lean REQUIRED)
+endif()
 find_program(PATCH_EXECUTABLE patch REQUIRED)
-find_program(AR_EXECUTABLE ar REQUIRED)
 find_program(MAKE_EXECUTABLE NAMES gmake make REQUIRED)
 find_program(PERL_EXECUTABLE perl REQUIRED)
 find_program(SH_EXECUTABLE sh REQUIRED)
-execute_process(COMMAND "${CMAKE_COMMAND}" -E env "ELAN_TOOLCHAIN=leanprover/lean4:v${LEAN_VERSION}"
-    "${ELAN_EXECUTABLE}" which lean OUTPUT_VARIABLE LEAN_EXECUTABLE
-    OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${LEAN_EXECUTABLE}" --githash OUTPUT_VARIABLE installed_githash
     OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 if(NOT installed_githash STREQUAL LEAN_GITHASH)
@@ -38,6 +42,7 @@ endif()
 execute_process(COMMAND "${LEAN_EXECUTABLE}" --print-prefix OUTPUT_VARIABLE LEAN_PREFIX
     OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 set(LEANC "${LEAN_PREFIX}/bin/leanc")
+find_program(AR_EXECUTABLE NAMES llvm-ar ar HINTS "${LEAN_PREFIX}/bin" REQUIRED)
 execute_process(COMMAND "${LEANC}" --version OUTPUT_VARIABLE compiler_version COMMAND_ERROR_IS_FATAL ANY)
 if(NOT compiler_version MATCHES "clang version 22\\.1\\.4")
   message(FATAL_ERROR "Expected the official Lean toolchain with Clang 22.1.4")
@@ -48,21 +53,30 @@ if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)
 endif()
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/sources.json" manifest)
-foreach(name lean mimalloc libcxx libuv gmp openssl)
+set(dependencies lean mimalloc libuv gmp openssl)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  list(APPEND dependencies libcxx)
+endif()
+foreach(name IN LISTS dependencies)
   string(JSON url GET "${manifest}" "${name}" url)
   string(JSON sha GET "${manifest}" "${name}" sha256)
   # Fetch sources only; do not add the dependencies' own CMake projects.
   FetchContent_Declare(${name} URL "${url}" URL_HASH "SHA256=${sha}"
     TLS_VERIFY ON SOURCE_SUBDIR pyle-source-only)
 endforeach()
-FetchContent_MakeAvailable(lean mimalloc libcxx libuv gmp openssl)
-set(libcxx_SOURCE_DIR "${libcxx_SOURCE_DIR}/libcxx")
+FetchContent_MakeAvailable(${dependencies})
+# Linux releases bundle LLVM's libc++; macOS releases use the system libc++.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(libcxx_SOURCE_DIR "${libcxx_SOURCE_DIR}/libcxx")
+  set(libcxx_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/libcxx")
+  set(SOURCE "${libcxx_SOURCE_DIR}")
+  set(OUTPUT "${libcxx_headers}")
+  include(configure-libcxx.cmake)
+  set(cxx_headers "${libcxx_headers}" "${libcxx_SOURCE_DIR}/include")
+  set(cxx_header_dependencies "${libcxx_headers}/__config_site" "${libcxx_headers}/__assertion_handler")
+endif()
 
 # Generate dependency headers in the build tree; downloaded sources stay pristine.
-set(libcxx_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/libcxx")
-set(SOURCE "${libcxx_SOURCE_DIR}")
-set(OUTPUT "${libcxx_headers}")
-include(configure-libcxx.cmake)
 set(gmp_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/gmp")
 file(MAKE_DIRECTORY "${gmp_headers}")
 # GMP 6.3's configure probes require pre-C23 function declarations.
@@ -77,8 +91,19 @@ add_custom_command(OUTPUT "${gmp_headers}/gmp.h"
   COMMENT "Generating GMP headers (C17, 64-bit ABI)" VERBATIM)
 set(openssl_headers "${CMAKE_CURRENT_BINARY_DIR}/headers/openssl")
 file(MAKE_DIRECTORY "${openssl_headers}")
+if(CMAKE_HOST_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+  set(openssl_target linux-aarch64)
+  if(APPLE)
+    set(openssl_target darwin64-arm64-cc)
+  endif()
+else()
+  set(openssl_target linux-x86_64)
+  if(APPLE)
+    set(openssl_target darwin64-x86_64-cc)
+  endif()
+endif()
 add_custom_command(OUTPUT "${openssl_headers}/generated.stamp"
-  COMMAND "${PERL_EXECUTABLE}" "${openssl_SOURCE_DIR}/Configure" linux-x86_64 no-shared no-tests
+  COMMAND "${PERL_EXECUTABLE}" "${openssl_SOURCE_DIR}/Configure" "${openssl_target}" no-shared no-tests
   COMMAND "${MAKE_EXECUTABLE}" "-j${PYLE_BUILD_JOBS}" build_generated
   COMMAND "${CMAKE_COMMAND}" -E touch "${openssl_headers}/generated.stamp"
   WORKING_DIRECTORY "${openssl_headers}" DEPENDS "${openssl_SOURCE_DIR}/Configure"
@@ -94,11 +119,11 @@ set(patch_work "${CMAKE_CURRENT_BINARY_DIR}/patch-work")
 file(MAKE_DIRECTORY "${patch_work}/src/library" "${patch_work}/src/runtime")
 file(MAKE_DIRECTORY "${patch_source}/src/library" "${patch_source}/src/runtime")
 configure_file("${lean_SOURCE_DIR}/src/library/ir_interpreter.cpp" "${patch_work}/src/library/ir_interpreter.cpp" COPYONLY)
-execute_process(COMMAND "${PATCH_EXECUTABLE}" --batch -p1 -i "${CMAKE_CURRENT_SOURCE_DIR}/patches/lean-native-symbol-cache.patch"
+execute_process(COMMAND "${PATCH_EXECUTABLE}" -t -p1 -i "${CMAKE_CURRENT_SOURCE_DIR}/patches/lean-native-symbol-cache.patch"
   WORKING_DIRECTORY "${patch_work}" COMMAND_ERROR_IS_FATAL ANY)
 if(PYLE_PATCH_TASKS)
   configure_file("${lean_SOURCE_DIR}/src/runtime/object.cpp" "${patch_work}/src/runtime/object.cpp" COPYONLY)
-  execute_process(COMMAND "${PATCH_EXECUTABLE}" --batch -p1 -i "${CMAKE_CURRENT_SOURCE_DIR}/patches/lean-completed-task.patch"
+  execute_process(COMMAND "${PATCH_EXECUTABLE}" -t -p1 -i "${CMAKE_CURRENT_SOURCE_DIR}/patches/lean-completed-task.patch"
     WORKING_DIRECTORY "${patch_work}" COMMAND_ERROR_IS_FATAL ANY)
   configure_file("${patch_work}/src/runtime/object.cpp" "${patch_source}/src/runtime/object.cpp" COPYONLY)
   set(task_metadata ", \"completed-task\"")
@@ -106,15 +131,34 @@ endif()
 configure_file("${patch_work}/src/library/ir_interpreter.cpp" "${patch_source}/src/library/ir_interpreter.cpp" COPYONLY)
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/githash.h" CONTENT "#define LEAN_GITHASH \"@LEAN_GITHASH@\"\n" @ONLY)
 
-# Compile through Lean's bundled driver to retain its release ABI/sysroot.
+# Match upstream: bundled LLVM/libc++ on Linux, Apple Clang/system libc++ on macOS.
+set(runtime_cxx "${LEANC}")
 set(flags -x c++ -std=c++20 -O3 -DNDEBUG -DLEAN_EXPORTING -DLEAN_MULTI_THREAD
     -DLEAN_USE_GMP -fPIC -ftls-model=initial-exec)
+if(APPLE)
+  find_program(APPLE_CXX_EXECUTABLE NAMES clang++ PATHS /usr/bin NO_DEFAULT_PATH REQUIRED)
+  set(runtime_cxx "${APPLE_CXX_EXECUTABLE}")
+  execute_process(COMMAND xcrun --show-sdk-path OUTPUT_VARIABLE sdk
+      OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+  set(deployment_target "$ENV{MACOSX_DEPLOYMENT_TARGET}")
+  if(NOT deployment_target)
+    set(deployment_target "15.0")
+  endif()
+  list(APPEND flags -isysroot "${sdk}" "-mmacosx-version-min=${deployment_target}")
+endif()
 foreach(include_dir "${CMAKE_CURRENT_BINARY_DIR}" "${lean_SOURCE_DIR}/src"
-    "${mimalloc_SOURCE_DIR}/include" "${libcxx_headers}" "${libcxx_SOURCE_DIR}/include"
+    "${LEAN_PREFIX}/include" "${mimalloc_SOURCE_DIR}/include" ${cxx_headers}
     "${gmp_headers}" "${libuv_SOURCE_DIR}/include" "${openssl_headers}/include" "${openssl_SOURCE_DIR}/include")
   list(APPEND flags "-I${include_dir}")
 endforeach()
-list(APPEND flags -isystem /usr/include -isystem /usr/include/x86_64-linux-gnu)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  list(APPEND flags -isystem /usr/include)
+  foreach(triple x86_64-linux-gnu aarch64-linux-gnu)
+    if(EXISTS "/usr/include/${triple}")
+      list(APPEND flags -isystem "/usr/include/${triple}")
+    endif()
+  endforeach()
+endif()
 execute_process(COMMAND "${AR_EXECUTABLE}" t "${LEAN_PREFIX}/lib/lean/libleanrt.a"
     OUTPUT_VARIABLE archive_members COMMAND_ERROR_IS_FATAL ANY)
 string(REPLACE "\n" ";" archive_members "${archive_members}")
@@ -140,10 +184,9 @@ foreach(source IN LISTS sources)
     set(extra_flags -DMI_SHARED_LIB -DMI_SHARED_LIB_EXPORT -DMI_WIN_NOREDIRECT -DMI_SECURE=0)
   endif()
   add_custom_command(OUTPUT "${object}"
-    COMMAND "${LEANC}" ${flags} ${extra_flags} -MMD -MF "${object}.d" -c "${source}" -o "${object}"
+    COMMAND "${runtime_cxx}" ${flags} ${extra_flags} -MMD -MF "${object}.d" -c "${source}" -o "${object}"
     DEPENDS "${source}" "${gmp_headers}/gmp.h" "${openssl_headers}/generated.stamp"
-            "${CMAKE_CURRENT_BINARY_DIR}/githash.h" "${libcxx_headers}/__config_site"
-            "${libcxx_headers}/__assertion_handler"
+            "${CMAKE_CURRENT_BINARY_DIR}/githash.h" ${cxx_header_dependencies}
     DEPFILE "${object}.d" JOB_POOL runtime_compile COMMENT "Compiling ${name}" VERBATIM)
   if(name STREQUAL "ir_interpreter.cpp")
     set(interpreter_object "${object}")
@@ -158,15 +201,28 @@ add_custom_command(OUTPUT "${cpp_archive}"
   DEPENDS "${LEAN_PREFIX}/lib/lean/libleancpp.a" "${interpreter_object}"
   COMMENT "Replacing Lean's interpreter object" VERBATIM)
 set(libraries "${LEAN_PREFIX}/lib/lean/libInit.a" "${LEAN_PREFIX}/lib/lean/libStd.a"
-    "${LEAN_PREFIX}/lib/lean/libLean.a" "${cpp_archive}" ${runtime_objects}
-    "${LEAN_PREFIX}/lib/libc++.a" "${LEAN_PREFIX}/lib/libc++abi.a")
-add_custom_command(OUTPUT "${PYLE_RUNTIME_OUTPUT_DIR}/libleanshared.so"
-  COMMAND "${LEANC}" -shared -o "${PYLE_RUNTIME_OUTPUT_DIR}/libleanshared.so"
-          -Wl,--whole-archive ${libraries} -Wl,--no-whole-archive
-          -Wl,-soname,libleanshared.so -lgmp -luv -lssl -lcrypto -ldl -lm
-  DEPENDS ${libraries} COMMENT "Linking patched Lean runtime" VERBATIM)
-add_custom_target(patched_runtime ALL DEPENDS "${PYLE_RUNTIME_OUTPUT_DIR}/libleanshared.so")
+    "${LEAN_PREFIX}/lib/lean/libLean.a" "${cpp_archive}")
+if(APPLE)
+  set(runtime_name libleanshared.dylib)
+  foreach(library IN LISTS libraries)
+    list(APPEND link_flags "-Wl,-force_load,${library}")
+  endforeach()
+  list(APPEND link_flags ${runtime_objects} "-mmacosx-version-min=${deployment_target}"
+      "-Wl,-install_name,@rpath/${runtime_name}" -Wl,-headerpad_max_install_names -lc++)
+else()
+  set(runtime_name libleanshared.so)
+  list(APPEND libraries "${LEAN_PREFIX}/lib/libc++.a" "${LEAN_PREFIX}/lib/libc++abi.a")
+  set(link_flags -Wl,--whole-archive ${libraries} ${runtime_objects} -Wl,--no-whole-archive
+      "-Wl,-soname,${runtime_name}" -ldl -lm)
+endif()
+set(runtime_library "${PYLE_RUNTIME_OUTPUT_DIR}/${runtime_name}")
+add_custom_command(OUTPUT "${runtime_library}"
+  COMMAND "${LEANC}" -shared -o "${runtime_library}" ${link_flags} -lgmp -luv -lssl -lcrypto
+  DEPENDS ${libraries} ${runtime_objects} COMMENT "Linking patched Lean runtime" VERBATIM)
+add_custom_target(patched_runtime ALL DEPENDS "${runtime_library}")
 file(CONFIGURE OUTPUT "${PYLE_RUNTIME_OUTPUT_DIR}/runtime.json" CONTENT
   "{\n  \"lean_version\": \"@LEAN_VERSION@\",\n  \"lean_githash\": \"@LEAN_GITHASH@\",\n  \"patches\": [\"native-symbol-cache\"@task_metadata@]\n}\n" @ONLY)
-install(FILES "${PYLE_RUNTIME_OUTPUT_DIR}/libleanshared.so" "${PYLE_RUNTIME_OUTPUT_DIR}/runtime.json"
+install(FILES "${runtime_library}" "${PYLE_RUNTIME_OUTPUT_DIR}/runtime.json"
+        DESTINATION _pyle_lean_runtime)
+install(FILES "${LEAN_PREFIX}/LICENSE" "${LEAN_PREFIX}/LICENSES"
         DESTINATION _pyle_lean_runtime)

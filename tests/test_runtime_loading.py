@@ -9,7 +9,7 @@ import sys
 import pytest
 from pyle._toolchain import LEAN_GITHASH, LEAN_VERSION
 
-pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Patched runtime is Linux-only")
+pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="Patched runtime requires Linux or macOS")
 
 
 @pytest.mark.parametrize('problem, message', [

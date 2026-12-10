@@ -1,0 +1,58 @@
+"""Run with an installed package, outside the source checkout."""
+import argparse
+import json
+from pathlib import Path
+import os
+import shutil
+import sys
+
+parser = argparse.ArgumentParser()
+parser.add_argument('--runtime', choices=['stock', 'patched'])
+parser.add_argument('--portable', action='store_true')
+args = parser.parse_args()
+if args.portable:
+    # Exercise the installed wheel with no Lean/compiler commands on PATH and
+    # no project or toolchain overrides. These changes affect this process only.
+    for variable in ('LEAN_PATH', 'LEAN_SYSROOT', 'LD_LIBRARY_PATH', 'DYLD_LIBRARY_PATH'):
+        os.environ.pop(variable, None)
+    os.environ['PATH'] = str(Path(sys.executable).parent)
+
+import pyle
+
+if args.portable:
+    from pyle._toolchain import LEAN_PREFIX
+    assert LEAN_PREFIX is None, LEAN_PREFIX
+    assert shutil.which('lean') is None, 'Run portable tests without Lean on PATH'
+    bundled = Path(pyle.__file__).resolve().parent / 'lean/lib/lean'
+    assert (bundled / 'Init.olean').is_file(), bundled
+if args.runtime:
+    assert bool(pyle._runtime_handle) == (args.runtime == 'patched'), pyle.__file__
+    maps = Path('/proc/self/maps')
+    if maps.exists():
+        paths = {line.split()[-1] for line in maps.read_text().splitlines() if 'libleanshared.so' in line}
+        assert len(paths) == 1, paths
+        if args.runtime == 'patched':
+            assert '/_pyle_lean_runtime/' in next(iter(paths)), paths
+        elif args.portable:
+            assert '/pyle/lean/lib/lean/' in next(iter(paths)), paths
+    elif args.portable:
+        handle = pyle._runtime_handle if args.runtime == 'patched' else pyle._stock_runtime_handle
+        assert handle is not None
+        expected = '/_pyle_lean_runtime/' if args.runtime == 'patched' else '/pyle/lean/lib/lean/'
+        assert expected in str(handle._name), handle._name
+
+for module in ('Init', 'Lean', 'Std'):
+    response, _, _ = pyle.evaluate(f'import {module}\n#eval 2 + 2')
+    data = json.loads(response)
+    assert not data['error'], data
+    assert not [m for m in data['messages'] if m['severity'] == 'error'], data
+    assert data['messages'][-1]['data'] == '4', data
+
+# Verify C++ exception unwinding with either runtime (including GCC/LLVM mixing).
+try:
+    pyle.evaluate_many([], n_workers=0)
+except ValueError:
+    pass
+else:
+    raise AssertionError('Expected invalid worker count to raise ValueError')
+print('Installed Pyle evaluates Init, Lean, and Std imports successfully')

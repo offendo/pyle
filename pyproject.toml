@@ -22,7 +22,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-patched = ["pyle-lean-runtime @ git+https://github.com/offendo/pyle#subdirectory=runtime"]
+patched = ["pyle-lean-runtime==4.34.0.1"]
 
 [project.urls]
 Homepage = "https://github.com/offendo/pyle"
@@ -35,12 +35,56 @@ wheel.install-dir = "."
 wheel.packages = ["python/pyle"]
 wheel.exclude = ["**/*.in"]
 # Keep source installs reproducible and omit local Lake/compiler artifacts.
-sdist.include = ["/CMakeLists.txt", "/lean-toolchain", "/lakefile.lean", "/lake-manifest.json", "/Pyle.lean", "/Pyle/**", "/include/**", "/lib/**", "/python/pyle/*.py", "/python/pyle/*.in", "/runtime/*.json", "/runtime/*.toml", "/runtime/*.cmake", "/runtime/CMakeLists.txt", "/runtime/patches/*.patch", "/runtime/_pyle_lean_runtime/*.py", "/patch-lean.sh"]
+sdist.include = ["/CMakeLists.txt", "/lean-toolchain", "/lakefile.lean", "/lake-manifest.json", "/Pyle.lean", "/Pyle/**", "/include/**", "/lib/**", "/python/pyle/*.py", "/python/pyle/*.in", "/runtime/*.json", "/runtime/*.toml", "/runtime/*.cmake", "/runtime/CMakeLists.txt", "/runtime/patches/*.patch", "/runtime/_pyle_lean_runtime/*.py", "/tests/smoke_install.py"]
 sdist.exclude = ["**/__pycache__/**", "**/*.pyc", "/bin/**", ".lake/**", "build/**", "benchmarks/**", "gmon.out"]
 
 [tool.scikit-build.cmake]
 source-dir = "."
 build-type = "Release"
+
+[[tool.scikit-build.overrides]]
+if.platform-system = "^(linux|darwin)"
+if.platform-machine = "^(x86_64|amd64|AMD64|aarch64|arm64)$"
+if.state = "^wheel$"
+cmake.define.PYLE_PORTABLE_WHEEL = "ON"
+
+# Shared release configuration for both packages. The workflow builds the
+# Python-independent runtime first, then checks it against each Pyle wheel.
+[tool.cibuildwheel]
+build = "cp313-*"
+skip = "*-musllinux_* *-win*"
+archs = ["native"]
+build-frontend = "uv"
+environment = { PATH = "$HOME/.elan/bin:$PATH", ELAN_TOOLCHAIN = "leanprover/lean4:v4.34.0", PYLE_BUILD_JOBS = "4", CMAKE_BUILD_PARALLEL_LEVEL = "4" }
+test-command = [
+    "python \"{project}/tests/smoke_install.py\" --portable --runtime stock",
+    "uv pip install --python python --no-index --no-deps --find-links=\"{project}/wheelhouse/runtime\" pyle-lean-runtime",
+    "python \"{project}/tests/smoke_install.py\" --portable --runtime patched",
+    "uv pip uninstall --python python pyle-lean-runtime",
+    "python \"{project}/tests/smoke_install.py\" --portable --runtime stock",
+]
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_34"
+manylinux-aarch64-image = "manylinux_2_34"
+before-all = [
+    "dnf install -y perl-core",
+    "(command -v elan >/dev/null 2>&1 || (curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none))",
+    "elan toolchain install leanprover/lean4:v4.34.0",
+]
+
+[tool.cibuildwheel.macos]
+before-all = [
+    "(command -v elan >/dev/null 2>&1 || (curl -sSfL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none))",
+    "elan toolchain install leanprover/lean4:v4.34.0",
+]
+environment = { PATH = "$HOME/.elan/bin:$PATH", ELAN_TOOLCHAIN = "leanprover/lean4:v4.34.0", PYLE_BUILD_JOBS = "4", CMAKE_BUILD_PARALLEL_LEVEL = "4", MACOSX_DEPLOYMENT_TARGET = "15.0" }
+
+[tool.uv.workspace]
+members = ["runtime"]
+
+[tool.uv.sources]
+pyle-lean-runtime = { workspace = true }
 
 [tool.rye]
 dev-dependencies = [

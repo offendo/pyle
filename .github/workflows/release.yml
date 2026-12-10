@@ -1,0 +1,99 @@
+name: Release wheels
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-wheels-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.platform }} / ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, platform: linux, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, platform: linux, arch: aarch64 }
+          - { runner: macos-15-intel, platform: macos, arch: x86_64 }
+          - { runner: macos-15, platform: macos, arch: arm64 }
+    env:
+      CIBW_ARCHS: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Check tag and runtime dependency
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          project = tomllib.loads(Path("pyproject.toml").read_text())["project"]
+          runtime = tomllib.loads(Path("runtime/pyproject.toml").read_text())["project"]
+          assert os.environ["RELEASE_TAG"] == "v" + project["version"], "Tag must match Pyle's version"
+          assert project["optional-dependencies"]["patched"] == [f"pyle-lean-runtime=={runtime['version']}"], "Runtime requirement must match its version"
+          PY
+      - name: Make room for the Linux toolchains
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - name: Install wheel builder
+        run: python -m pip install 'cibuildwheel[uv]==3.4.0'
+      - name: Build and repair the patched-runtime wheel
+        env:
+          # The next step checks this runtime with the installed Pyle wheel.
+          CIBW_TEST_SKIP: "*"
+        run: python -m cibuildwheel runtime --config-file pyproject.toml --output-dir wheelhouse/runtime
+      - name: Build, repair, and check stock and patched Pyle
+        run: python -m cibuildwheel . --output-dir wheelhouse/pyle
+      - name: Collect release wheels
+        run: cp wheelhouse/runtime/*.whl wheelhouse/pyle/*.whl wheelhouse/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ matrix.platform }}-${{ matrix.arch }}
+          path: wheelhouse/*.whl
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: wheels-*
+          merge-multiple: true
+          path: dist
+      - name: Write checksums
+        working-directory: dist
+        run: sha256sum *.whl > SHA256SUMS
+      - name: Publish the wheels from all four platforms
+        shell: bash
+        run: |
+          release_options=()
+          if [[ "$RELEASE_TAG" =~ (a|b|rc)[0-9]|\.dev[0-9] ]]; then
+            release_options+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" \
+            --generate-notes "${release_options[@]}" dist/*.whl dist/SHA256SUMS

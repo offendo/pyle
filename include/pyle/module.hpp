@@ -28,6 +28,6 @@ pybind11::dict to_dict(Cache *cache);
 std::shared_ptr<Cache> from_dict(pybind11::dict dict, size_t size);
 
 // Initialize the Lean runtime and our Pyle frontend
-void initialize();
+void initialize(const std::string &lean_prefix);
 
 } // namespace pyle

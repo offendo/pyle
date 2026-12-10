@@ -7,6 +7,17 @@ if(WIN32)
 endif()
 find_package(Threads REQUIRED)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+option(PYLE_PORTABLE_WHEEL "Bundle Lean libraries and standard modules" OFF)
+if(PYLE_PORTABLE_WHEEL AND NOT ((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64|aarch64|arm64)$"))
+    message(FATAL_ERROR "Portable wheels support Linux and macOS on x86_64 and ARM64")
+endif()
+# Portable wheels explicitly load the selected stock/patched runtime in Python.
+# On macOS this also avoids binding the extension to stock Lean via two-level
+# dylib namespaces. Development Linux builds retain their normal link dependency.
+set(PYLE_RUNTIME_LIBRARIES Init_shared leanshared_1 leanshared)
+if(PYLE_PORTABLE_WHEEL OR APPLE)
+    set(PYLE_RUNTIME_LIBRARIES "")
+endif()
 if(APPLE)
     set(rpt "@loader_path")
 else()
@@ -52,6 +63,9 @@ set(LAKE_EXECUTABLE "${LEAN_PREFIX}/bin/lake")
 set(LEAN_INCLUDE_DIR "${LEAN_PREFIX}/include")
 set(LEAN_LIB_DIR     "${LEAN_PREFIX}/lib/lean")
 set(PYLE_LEAN_RUNTIME_DIR "$ENV{PYLE_LEAN_RUNTIME_DIR}" CACHE PATH "Optional directory containing a compatible patched libleanshared")
+if(PYLE_PORTABLE_WHEEL AND PYLE_LEAN_RUNTIME_DIR)
+    message(FATAL_ERROR "Build portable Pyle with stock Lean; install the companion runtime wheel to enable patches")
+endif()
 
 # ––––––––––––––––––––––––––––––––––––––––––––––––––
 # 3) run lake build now
@@ -113,9 +127,7 @@ target_include_directories(cpyle PRIVATE
 target_link_libraries(cpyle PRIVATE
     Threads::Threads
     Pyle
-    Init_shared
-    leanshared_1
-    leanshared
+    ${PYLE_RUNTIME_LIBRARIES}
 )
 set_target_properties(cpyle PROPERTIES
     CXX_STANDARD 17
@@ -131,8 +143,6 @@ pybind11_add_module(pyle
     lib/module.cpp
 )
 
-target_compile_definitions(pyle PRIVATE PYLE_LEAN_PREFIX="${LEAN_PREFIX}")
-
 target_include_directories(pyle PRIVATE
     ${LEAN_INCLUDE_DIR}
     ${CMAKE_SOURCE_DIR}/include
@@ -146,10 +156,12 @@ target_link_libraries(pyle PRIVATE
     $<$<AND:$<PLATFORM_ID:Linux>,$<CXX_COMPILER_ID:GNU>>:-Wl,--as-needed>
     cpyle
     Pyle
-    Init_shared
-    leanshared_1
-    leanshared
+    ${PYLE_RUNTIME_LIBRARIES}
 )
+if(APPLE)
+    # Lean symbols resolve from the library loaded before importing _native.
+    target_link_options(pyle PRIVATE "-Wl,-undefined,dynamic_lookup" "-Wl,-no_fixup_chains")
+endif()
 if (DEFINED CMAKE_LIBRARY_OUTPUT_DIRECTORY)
     set_target_properties(pyle PROPERTIES
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_LIBRARY_OUTPUT_DIRECTORY}"
@@ -178,6 +190,33 @@ if(PYLE_LEAN_RUNTIME_DIR AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(pyle PRIVATE "-Wl,--disable-new-dtags")
 endif()
 set_target_properties(pyle PROPERTIES OUTPUT_NAME _native)
+if(PYLE_PORTABLE_WHEEL)
+    set_target_properties(pyle PROPERTIES
+        INSTALL_RPATH "${rpt}/lean/lib/lean"
+        BUILD_RPATH "${LEAN_LIB_DIR}"
+        INSTALL_RPATH_USE_LINK_PATH FALSE)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(pyle PRIVATE "-Wl,--disable-new-dtags")
+    endif()
+    install(DIRECTORY "${LEAN_LIB_DIR}/" DESTINATION pyle/lean/lib/lean
+        FILES_MATCHING PATTERN "*.olean*" PATTERN "*.ir" PATTERN "*.ir.sig"
+        PATTERN "*.so*" PATTERN "*.dylib")
+    install(FILES "${LEAN_PREFIX}/LICENSE" "${LEAN_PREFIX}/LICENSES" DESTINATION pyle/lean)
+    set(PYLE_PYTHON_LEAN_PREFIX "None")
+else()
+    # JSON produces a correctly escaped Python string for filesystem paths.
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -c
+        "import json,sys; print(json.dumps(sys.argv[1]))" "${LEAN_PREFIX}"
+        OUTPUT_VARIABLE PYLE_PYTHON_LEAN_PREFIX OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+endif()
+set(PYLE_PYTHON_RUNTIME_DIR "None")
+if(PYLE_LEAN_RUNTIME_DIR)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -c
+        "import json,sys; print(json.dumps(sys.argv[1]))" "${PYLE_LEAN_RUNTIME_DIR}"
+        OUTPUT_VARIABLE PYLE_PYTHON_RUNTIME_DIR OUTPUT_STRIP_TRAILING_WHITESPACE
+        COMMAND_ERROR_IS_FATAL ANY)
+endif()
 execute_process(COMMAND "${LEAN_EXECUTABLE}" --githash
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     OUTPUT_VARIABLE PYLE_LEAN_GITHASH OUTPUT_STRIP_TRAILING_WHITESPACE

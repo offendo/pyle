@@ -9,8 +9,8 @@ _handles = []
 
 
 def load(lean_version, lean_githash):
-    if sys.platform != "linux":
-        raise ImportError("Pyle's patched runtime currently supports Linux only")
+    if sys.platform not in ("linux", "darwin"):
+        raise ImportError("Pyle's patched runtime supports Linux and macOS only")
     directory = Path(__file__).resolve().parent
     try:
         metadata = json.loads((directory / "runtime.json").read_text())
@@ -22,15 +22,25 @@ def load(lean_version, lean_githash):
             "Pyle and its patched runtime were built for different Lean toolchains; "
             "reinstall both against the same Lean version"
         )
-    library = directory / "libleanshared.so"
+    library_name = "libleanshared.dylib" if sys.platform == "darwin" else "libleanshared.so"
+    library = directory / library_name
     # A previously loaded stock Lean would retain global state and symbol bindings.
     maps = Path("/proc/self/maps")
     if maps.exists():
         for line in maps.read_text().splitlines():
-            if "libleanshared.so" in line and str(library) not in line:
+            if library_name in line and str(library) not in line:
+                raise ImportError("Another Lean runtime is already loaded; import pyle in a fresh process")
+    if sys.platform == "darwin":
+        dyld = ctypes.CDLL(None)
+        dyld._dyld_image_count.restype = ctypes.c_uint32
+        dyld._dyld_get_image_name.argtypes = [ctypes.c_uint32]
+        dyld._dyld_get_image_name.restype = ctypes.c_char_p
+        for index in range(dyld._dyld_image_count()):
+            name = dyld._dyld_get_image_name(index)
+            if name and Path(name.decode()).name == library_name and Path(name.decode()).resolve() != library:
                 raise ImportError("Another Lean runtime is already loaded; import pyle in a fresh process")
     # Lean bundles LLVM's unwinder. GCC must be first for extension exceptions.
-    gcc = ctypes.util.find_library("gcc_s")
+    gcc = ctypes.util.find_library("gcc_s") if sys.platform == "linux" else None
     if gcc:
         _handles.append(ctypes.CDLL(gcc, mode=ctypes.RTLD_GLOBAL))
     try:
