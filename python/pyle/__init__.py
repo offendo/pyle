@@ -1,40 +1,74 @@
-"""Python interface for a Lean interpreter, with optional patched runtime."""
-from importlib.util import find_spec as _find_spec
-from pathlib import Path as _Path
-import ctypes as _ctypes
-import ctypes.util as _ctypes_util
-import sys as _sys
+"""Load Lean, initialize the native extension, and expose Pyle's Python API."""
 
-from ._toolchain import (
-    LEAN_VERSION as _lean_version,
-    LEAN_GITHASH as _lean_githash,
-    LEAN_PREFIX as _lean_prefix,
-    LEAN_RUNTIME_DIR as _lean_runtime_dir,
-)
+import ctypes
+import ctypes.util
+import sys
+from importlib.util import find_spec
+from pathlib import Path
 
-# Load the optional runtime before the extension's ELF dependencies are resolved.
-# A broken/incompatible installed runtime is an error, not a silent stock fallback.
-_runtime_handle = None
-_stock_runtime_handle = None
+from . import _toolchain
+
+
+def _get_lean_root():
+    """Find the directory containing Lean's standard modules (under lib/lean)."""
+    if _toolchain.LEAN_PREFIX is not None:
+        return _toolchain.LEAN_PREFIX
+    return str(Path(__file__).resolve().parent / "lean")
+
+
+def _load_patched_runtime():
+    """Load the optional companion package, checking its Lean version and commit."""
+    if find_spec("_pyle_lean_runtime") is None:
+        return None
+
+    from _pyle_lean_runtime import load
+
+    # An installed but broken/incompatible runtime must fail visibly.
+    return load(_toolchain.LEAN_VERSION, _toolchain.LEAN_GITHASH)
+
+
+def _load_stock_runtime(lean_root):
+    """Return the unwinder and stock Lean library handles, loading them if needed."""
+    uses_external_lean = _toolchain.LEAN_PREFIX is not None
+    if uses_external_lean and sys.platform != "darwin":
+        # Development Linux builds link Lean directly; the system loader loads it.
+        return None, None
+
+    gcc_handle = None
+    if sys.platform == "linux":
+        # C++ exceptions need GCC's unwinder loaded before Lean's LLVM unwinder.
+        gcc_library = ctypes.util.find_library("gcc_s")
+        if gcc_library:
+            gcc_handle = ctypes.CDLL(gcc_library, mode=ctypes.RTLD_GLOBAL)
+
+    if _toolchain.LEAN_RUNTIME_DIR is not None:
+        library_directory = Path(_toolchain.LEAN_RUNTIME_DIR)
+    else:
+        library_directory = Path(lean_root) / "lib/lean"
+
+    library_name = "libleanshared.dylib" if sys.platform == "darwin" else "libleanshared.so"
+    # GLOBAL makes Lean's symbols available when Python imports the native extension.
+    runtime_handle = ctypes.CDLL(
+        str(library_directory / library_name), mode=ctypes.RTLD_GLOBAL
+    )
+    return gcc_handle, runtime_handle
+
+
+# 1. Locate the standard modules and load the selected runtime BEFORE _native.
+_sysroot = _get_lean_root()
+# Keep the library handles alive in module globals for as long as Pyle is imported.
+_runtime_handle = _load_patched_runtime()
 _gcc_handle = None
-if _find_spec("_pyle_lean_runtime") is not None:
-    from _pyle_lean_runtime import load as _load_runtime
-    _runtime_handle = _load_runtime(_lean_version, _lean_githash)
+_stock_runtime_handle = None
+if _runtime_handle is None:
+    _gcc_handle, _stock_runtime_handle = _load_stock_runtime(_sysroot)
 
-_sysroot = _lean_prefix or str(_Path(__file__).resolve().parent / "lean")
-if _runtime_handle is None and (_lean_prefix is None or _sys.platform == "darwin"):
-    if _sys.platform == "linux":
-        # Keep GCC's unwinder ahead of Lean's bundled LLVM unwinder.
-        _gcc = _ctypes_util.find_library("gcc_s")
-        if _gcc:
-            _gcc_handle = _ctypes.CDLL(_gcc, mode=_ctypes.RTLD_GLOBAL)
-    _suffix = ".dylib" if _sys.platform == "darwin" else ".so"
-    _directory = _Path(_lean_runtime_dir) if _lean_runtime_dir else _Path(_sysroot) / "lib/lean"
-    _library = _directory / ("libleanshared" + _suffix)
-    _stock_runtime_handle = _ctypes.CDLL(str(_library), mode=_ctypes.RTLD_GLOBAL)
-
+# 2. Initialize Lean using that module directory. This also reads LEAN_PATH.
 from . import _native
+
 _native._initialize(_sysroot)
+
+# 3. Expose the public API implemented by the compiled extension.
 from ._native import evaluate, evaluate_many, parse_header_and_body
 
 __all__ = ["evaluate", "evaluate_many", "parse_header_and_body"]

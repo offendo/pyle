@@ -1,7 +1,22 @@
-# Generated from the toolchain used to build the native extension.
+"""Build settings for the Lean installation used to compile Pyle.
+
+This .in file is a CMake template, not a Python module to import directly.
+CMake replaces the tokens surrounded by @ signs and installs the result as
+_toolchain.py inside the wheel. The resulting file contains ordinary Python values.
+"""
+
+# Identify the Lean release and exact source commit. The patched runtime must
+# match both values before Pyle can use it.
 LEAN_VERSION = "@PYLE_LEAN_VERSION@"
 LEAN_GITHASH = "@PYLE_LEAN_GITHASH@"
-# None selects the bundled, relocatable sysroot in portable wheels.
+
+# Where to find Lean's standard modules:
+#   None                  -> use the lean/ directory bundled inside this package
+#   "/path/to/toolchain"  -> use that external installation's lib/lean directory
+# CMake supplies either None or an already quoted path, so this token is unquoted.
 LEAN_PREFIX = @PYLE_PYTHON_LEAN_PREFIX@
-# Optional development override, never set in portable wheels.
+
+# Optional override for the directory containing libleanshared.so (Linux) or
+# libleanshared.dylib (macOS). It changes the library location, not the module path.
+# Normally None; only development builds use an override. Same quoting rule above.
 LEAN_RUNTIME_DIR = @PYLE_PYTHON_RUNTIME_DIR@
