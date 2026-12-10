@@ -19,23 +19,13 @@ jobs:
         env:
           LEAN_ARCHIVE: lean-4.34.0-${{ matrix.suffix }}
         run: |
-          if [[ "$(uname -m)" == x86_64 ]]; then
-            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
-          fi
           curl -sSfL "https://github.com/leanprover/lean4/releases/download/v4.34.0/$LEAN_ARCHIVE.tar.zst" |
             tar -xf - -C "$RUNNER_TEMP" --include '*/lib/lean/libLake_shared.dylib'
           library="$RUNNER_TEMP/$LEAN_ARCHIVE/lib/lean/libLake_shared.dylib"
           ls -d /Applications/Xcode* /usr/local/opt/llvm* /opt/homebrew/opt/llvm* || true
           otool -l "$library"
           set -x
-          install_name_tool -id libLake "$library"
-          otool -h "$library"
-          install_name_tool \
-            -change @rpath/libleanshared.dylib @loader_path/libleanshared.dylib \
-            -change @rpath/libleanshared_2.dylib @loader_path/libleanshared_2.dylib \
-            -change @rpath/libleanshared_1.dylib @loader_path/libleanshared_1.dylib \
-            -change @rpath/libInit_shared.dylib @loader_path/libInit_shared.dylib "$library" ||
-            /usr/local/opt/llvm@18/bin/llvm-install-name-tool \
+          install_name_tool -id libLake \
             -change @rpath/libleanshared.dylib @loader_path/libleanshared.dylib \
             -change @rpath/libleanshared_2.dylib @loader_path/libleanshared_2.dylib \
             -change @rpath/libleanshared_1.dylib @loader_path/libleanshared_1.dylib \
