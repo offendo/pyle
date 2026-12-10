@@ -105,7 +105,8 @@ jobs:
           - { runner: ubuntu-24.04, platform: linux, arch: x86_64 }
           - { runner: ubuntu-24.04-arm, platform: linux, arch: aarch64 }
           - { runner: macos-15-intel, platform: macos, arch: x86_64 }
-          - { runner: macos-15, platform: macos, arch: arm64 }
+          # The native ARM image is newer; wheel deployment remains macOS 15.
+          - { runner: macos-26, platform: macos, arch: arm64 }
     env:
       CIBW_ARCHS: ${{ matrix.arch }}
     steps:
