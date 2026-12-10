@@ -208,16 +208,23 @@ if(PYLE_PORTABLE_WHEEL)
         install(CODE [[
             file(GLOB lean_dylibs "${CMAKE_INSTALL_PREFIX}/pyle/lean/lib/lean/*.dylib")
             foreach(library IN LISTS lean_dylibs)
-                execute_process(COMMAND /usr/bin/otool -l "${library}"
-                    OUTPUT_VARIABLE load_commands COMMAND_ERROR_IS_FATAL ANY)
-                if(NOT load_commands MATCHES "path @loader_path \\(offset")
-                    execute_process(COMMAND /usr/bin/install_name_tool
-                        -add_rpath "@loader_path" "${library}" COMMAND_ERROR_IS_FATAL ANY)
-                    execute_process(COMMAND /usr/bin/codesign --force --sign - "${library}"
-                        COMMAND_ERROR_IS_FATAL ANY)
-                endif()
                 execute_process(COMMAND /usr/bin/otool -L "${library}"
-                    COMMAND_ERROR_IS_FATAL ANY)
+                    OUTPUT_VARIABLE dependency_info COMMAND_ERROR_IS_FATAL ANY)
+                # Skip the filename and the dylib's own install ID. Empty Lean
+                # stubs have no sibling dependencies and no room for an rpath.
+                string(REGEX REPLACE "^[^\n]*\n[^\n]*\n" "" dependencies "${dependency_info}")
+                if(dependencies MATCHES "@rpath/")
+                    execute_process(COMMAND /usr/bin/otool -l "${library}"
+                        OUTPUT_VARIABLE load_commands COMMAND_ERROR_IS_FATAL ANY)
+                    if(NOT load_commands MATCHES "path @loader_path \\(offset")
+                        execute_process(COMMAND /usr/bin/install_name_tool
+                            -add_rpath "@loader_path" "${library}" COMMAND_ERROR_IS_FATAL ANY)
+                        execute_process(COMMAND /usr/bin/codesign --force --sign - "${library}"
+                            COMMAND_ERROR_IS_FATAL ANY)
+                        message(STATUS "Added sibling-library search path to ${library}")
+                    endif()
+                endif()
+                message("${dependency_info}")
             endforeach()
         ]])
     endif()

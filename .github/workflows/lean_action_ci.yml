@@ -2,6 +2,8 @@ name: Source installation
 
 on:
   push:
+    # ci-tests runs the full installed-wheel matrix in release.yml instead.
+    branches-ignore: [ci-tests]
   pull_request:
   workflow_dispatch:
 
