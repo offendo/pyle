@@ -198,7 +198,7 @@ if(PYLE_PORTABLE_WHEEL)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_link_options(pyle PRIVATE "-Wl,--disable-new-dtags")
     endif()
-    install(DIRECTORY "${LEAN_LIB_DIR}/" DESTINATION pyle/lean/lib/lean
+    install(DIRECTORY "${LEAN_LIB_DIR}/" DESTINATION pyle_backend/lean/lib/lean
         FILES_MATCHING PATTERN "*.olean*" PATTERN "*.ir" PATTERN "*.ir.sig"
         PATTERN "*.so*" PATTERN "*.dylib")
     if(APPLE)
@@ -206,7 +206,7 @@ if(PYLE_PORTABLE_WHEEL)
         # Use direct sibling references in the wheel copies. Their headers have
         # little spare space, so shorten the install ID before changing paths.
         install(CODE [[
-            file(GLOB lean_dylibs "${CMAKE_INSTALL_PREFIX}/pyle/lean/lib/lean/*.dylib")
+            file(GLOB lean_dylibs "${CMAKE_INSTALL_PREFIX}/pyle_backend/lean/lib/lean/*.dylib")
             foreach(library IN LISTS lean_dylibs)
                 execute_process(COMMAND /usr/bin/otool -L "${library}"
                     OUTPUT_VARIABLE dependency_info COMMAND_ERROR_IS_FATAL ANY)
@@ -237,7 +237,7 @@ if(PYLE_PORTABLE_WHEEL)
             endforeach()
         ]])
     endif()
-    install(FILES "${LEAN_PREFIX}/LICENSE" "${LEAN_PREFIX}/LICENSES" DESTINATION pyle/lean)
+    install(FILES "${LEAN_PREFIX}/LICENSE" "${LEAN_PREFIX}/LICENSES" DESTINATION pyle_backend/lean)
     set(PYLE_PYTHON_LEAN_PREFIX "None")
 else()
     # JSON produces a correctly escaped Python string for filesystem paths.
@@ -257,6 +257,6 @@ execute_process(COMMAND "${LEAN_EXECUTABLE}" --githash
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     OUTPUT_VARIABLE PYLE_LEAN_GITHASH OUTPUT_STRIP_TRAILING_WHITESPACE
     COMMAND_ERROR_IS_FATAL ANY)
-configure_file(python/pyle/_toolchain.py.in "${CMAKE_CURRENT_BINARY_DIR}/_toolchain.py" @ONLY)
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/_toolchain.py" DESTINATION pyle)
-install(TARGETS pyle DESTINATION pyle)
+configure_file(pyle_backend/toolchain.py.in "${CMAKE_CURRENT_BINARY_DIR}/toolchain.py" @ONLY)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/toolchain.py" DESTINATION pyle_backend)
+install(TARGETS pyle DESTINATION pyle_backend)

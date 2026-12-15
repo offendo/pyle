@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pyle"
+version = "1.0.3"
+description = "Python interface for Lean code evaluation"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Nilay Patel", email = "nilaypatel2@gmail.com" }]
+dependencies = [
+    "pyle-backend>=4.34.0.1,<5",
+    "datasets>=4.5.0",
+    "more-itertools>=10.8.0",
+]
+
+[project.optional-dependencies]
+patched = ["pyle-backend[patched]>=4.34.0.1,<5"]
+
+[project.urls]
+Homepage = "https://github.com/offendo/pyle"
+Repository = "https://github.com/offendo/pyle"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pyle"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/pyle", "/README.md", "/pyproject.toml"]
+
+[tool.uv.sources]
+pyle-backend = { workspace = true }

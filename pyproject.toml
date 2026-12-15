@@ -7,19 +7,16 @@ requires = [
 ]
 
 [project]
-name = "pyle"
-version = "1.0.2"
-description = "Python bindings for a Lean 4 interpreter"
+name = "pyle-backend"
+version = "4.34.0.1"
+description = "Compiled Lean and C++ backend for Pyle"
 readme = "README.md"
 authors = [
     { name = "Nilay Patel", email = "nilaypatel2@gmail.com" },
 ]
 requires-python = ">=3.9"
 license = { text = "MIT" }
-dependencies = [
-    "datasets>=4.5.0",
-    "more-itertools>=10.8.0",
-]
+dependencies = []
 
 [project.optional-dependencies]
 patched = ["pyle-lean-runtime==4.34.0.1"]
@@ -32,10 +29,10 @@ Repository = "https://github.com/offendo/pyle"
 minimum-version = "0.9"
 wheel.expand-macos-universal-tags = true
 wheel.install-dir = "."
-wheel.packages = ["python/pyle"]
+wheel.packages = ["pyle_backend"]
 wheel.exclude = ["**/*.in"]
 # Keep source installs reproducible and omit local Lake/compiler artifacts.
-sdist.include = ["/CMakeLists.txt", "/lean-toolchain", "/lakefile.lean", "/lake-manifest.json", "/Pyle.lean", "/Pyle/**", "/include/**", "/lib/**", "/python/pyle/*.py", "/python/pyle/*.in", "/runtime/*.json", "/runtime/*.toml", "/runtime/*.cmake", "/runtime/CMakeLists.txt", "/runtime/patches/*.patch", "/runtime/_pyle_lean_runtime/*.py", "/tests/smoke_install.py"]
+sdist.include = ["/CMakeLists.txt", "/lean-toolchain", "/lakefile.lean", "/lake-manifest.json", "/Pyle.lean", "/Pyle/**", "/include/**", "/lib/**", "/python/pyle/*.py", "/python/pyproject.toml", "/python/README.md", "/pyle_backend/*.py", "/pyle_backend/*.in", "/runtime/*.json", "/runtime/*.toml", "/runtime/*.cmake", "/runtime/CMakeLists.txt", "/runtime/patches/*.patch", "/runtime/_pyle_lean_runtime/*.py", "/tests/smoke_install.py"]
 sdist.exclude = ["**/__pycache__/**", "**/*.pyc", "/bin/**", ".lake/**", "build/**", "benchmarks/**", "gmon.out"]
 
 [tool.scikit-build.cmake]
@@ -48,7 +45,7 @@ if.platform-machine = "^(x86_64|amd64|AMD64|aarch64|arm64)$"
 if.state = "^wheel$"
 cmake.define.PYLE_PORTABLE_WHEEL = "ON"
 
-# Shared release configuration for both packages. The workflow builds the
+# Native release configuration for the backend and patched-runtime packages. The workflow builds the
 # Python-independent runtime first, then checks it against each Pyle wheel.
 [tool.cibuildwheel]
 build = "cp313-*"
@@ -58,6 +55,7 @@ archs = ["native"]
 # source directory. build[uv] uses explicit interpreter paths for isolated builds.
 build-frontend = "build[uv]"
 environment = { PATH = "$HOME/.elan/bin:$PATH", ELAN_TOOLCHAIN = "leanprover/lean4:v4.34.0", PYLE_BUILD_JOBS = "4", CMAKE_BUILD_PARALLEL_LEVEL = "4" }
+before-test = "uv pip install --python \"$(command -v python)\" --no-deps \"{project}/python\""
 test-command = [
     "python \"{project}/tests/smoke_install.py\" --portable --runtime stock",
     "uv pip install --python \"$(command -v python)\" --no-index --no-deps --find-links=\"{project}/wheelhouse/runtime\" pyle-lean-runtime",
@@ -92,9 +90,10 @@ MACOSX_DEPLOYMENT_TARGET = "15.0"
 _PYTHON_HOST_PLATFORM = "macosx-15.0-$(uname -m)"
 
 [tool.uv.workspace]
-members = ["runtime"]
+members = ["python", "runtime"]
 
 [tool.uv.sources]
+pyle = { workspace = true }
 pyle-lean-runtime = { workspace = true }
 
 [tool.rye]
@@ -106,4 +105,9 @@ dev-dependencies = [
     "tqdm>=4.67.1",
     "cppclean>=0.13",
     "dill>=0.4.0",
+]
+
+[dependency-groups]
+dev = [
+    "ipython>=8.18.1",
 ]

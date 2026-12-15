@@ -26,16 +26,18 @@ jobs:
           lint: "false"
           use-mathlib-cache: "false"
       - name: Build wheel from source distribution
-        run: uv build --python "${{ matrix.python }}" --out-dir dist
+        run: |
+          uv build --package pyle --python "${{ matrix.python }}" --out-dir dist
+          uv build --package pyle-backend --python "${{ matrix.python }}" --out-dir dist
       - name: Verify installed wheel outside checkout
         shell: bash
         run: |
           uv venv /tmp/pyle-install --python "${{ matrix.python }}"
           uv pip install --python /tmp/pyle-install/bin/python dist/*.whl
           uv pip install --python /tmp/pyle-install/bin/python pytest
-          /tmp/pyle-install/bin/python -m pytest tests/test_runtime_loading.py tests/test_runtime_cmake.py tests/test_evaluator.py -q
           cp tests/smoke_install.py /tmp/pyle-smoke.py
           cd /tmp
+          /tmp/pyle-install/bin/python -m pytest "$GITHUB_WORKSPACE/tests" -q
           env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH /tmp/pyle-install/bin/python /tmp/pyle-smoke.py --runtime stock
 
   patched-install:
@@ -67,9 +69,10 @@ jobs:
           pyle_revision="$(git rev-parse HEAD)"
           # checkout can have a detached HEAD with no default branch. Pin both
           # packages to the tested commit, including the companion dependency.
-          printf 'pyle-lean-runtime @ git+file://%s@%s#subdirectory=runtime\n' "$GITHUB_WORKSPACE" "$pyle_revision" > /tmp/pyle-runtime-override.txt
+          printf 'pyle-backend @ git+file://%s@%s\npyle-lean-runtime @ git+file://%s@%s#subdirectory=runtime\n' \
+            "$GITHUB_WORKSPACE" "$pyle_revision" "$GITHUB_WORKSPACE" "$pyle_revision" > /tmp/pyle-runtime-override.txt
           uv venv /tmp/pyle-patched --python 3.13
-          uv pip install --python /tmp/pyle-patched/bin/python --overrides /tmp/pyle-runtime-override.txt "pyle[patched] @ git+file://$GITHUB_WORKSPACE@$pyle_revision"
+          uv pip install --python /tmp/pyle-patched/bin/python --overrides /tmp/pyle-runtime-override.txt "pyle[patched] @ git+file://$GITHUB_WORKSPACE@$pyle_revision#subdirectory=python"
           cp tests/smoke_install.py /tmp/pyle-patched-smoke.py
           cd /tmp
           env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH /tmp/pyle-patched/bin/python /tmp/pyle-patched-smoke.py --runtime patched

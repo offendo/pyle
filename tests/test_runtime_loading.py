@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 import pytest
-from pyle._toolchain import LEAN_GITHASH, LEAN_VERSION
+from pyle_backend.toolchain import LEAN_GITHASH, LEAN_VERSION
 
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="Patched runtime requires Linux or macOS")
 
@@ -28,7 +28,7 @@ def test_broken_optional_runtime_does_not_fall_back(tmp_path, problem, message):
             metadata['lean_githash'] = 'a-different-commit'
         (package / 'runtime.json').write_text(json.dumps(metadata))
     result = subprocess.run(
-        [sys.executable, '-c', 'import pyle'], cwd=tmp_path,
+        [sys.executable, '-c', 'import pyle; pyle.evaluate("#check Nat")'], cwd=tmp_path,
         env={**os.environ, 'PYTHONPATH': str(tmp_path)}, capture_output=True, text=True,
         timeout=30,
     )

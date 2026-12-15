@@ -1,9 +1,11 @@
 """A Python wrapper that owns evaluation options and cached imports."""
 
+from __future__ import annotations
+
 from threading import RLock
 from typing import Any, overload
 
-from . import _native
+from .backend import native as _native
 
 Response = dict[str, Any]
 

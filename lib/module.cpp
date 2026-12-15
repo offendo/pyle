@@ -172,6 +172,7 @@ void initialize(const std::string &lean_prefix) {
 } // namespace pyle
 
 PYBIND11_MODULE(_native, m) {
+  m.attr("BACKEND_INTERFACE_VERSION") = 1;
   m.def("_initialize", &pyle::initialize);
   m.doc() = "Python interface for a Lean interpreter.";
 

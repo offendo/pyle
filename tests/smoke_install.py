@@ -17,15 +17,19 @@ if args.portable:
     os.environ['PATH'] = str(Path(sys.executable).parent)
 
 import pyle
+import pyle_backend
+
+pyle_backend.load()
+from pyle_backend import loader as backend
 
 if args.portable:
-    from pyle._toolchain import LEAN_PREFIX
+    from pyle_backend.toolchain import LEAN_PREFIX
     assert LEAN_PREFIX is None, LEAN_PREFIX
     assert shutil.which('lean') is None, 'Run portable tests without Lean on PATH'
-    bundled = Path(pyle.__file__).resolve().parent / 'lean/lib/lean'
+    bundled = Path(pyle_backend.__file__).resolve().parent / 'lean/lib/lean'
     assert (bundled / 'Init.olean').is_file(), bundled
 if args.runtime:
-    assert bool(pyle._runtime_handle) == (args.runtime == 'patched'), pyle.__file__
+    assert bool(backend._runtime_handle) == (args.runtime == 'patched'), pyle.__file__
     maps = Path('/proc/self/maps')
     if maps.exists():
         paths = {line.split()[-1] for line in maps.read_text().splitlines() if 'libleanshared.so' in line}
@@ -33,11 +37,11 @@ if args.runtime:
         if args.runtime == 'patched':
             assert '/_pyle_lean_runtime/' in next(iter(paths)), paths
         elif args.portable:
-            assert '/pyle/lean/lib/lean/' in next(iter(paths)), paths
+            assert '/pyle_backend/lean/lib/lean/' in next(iter(paths)), paths
     elif args.portable:
-        handle = pyle._runtime_handle if args.runtime == 'patched' else pyle._stock_runtime_handle
+        handle = backend._runtime_handle if args.runtime == 'patched' else backend._stock_runtime_handle
         assert handle is not None
-        expected = '/_pyle_lean_runtime/' if args.runtime == 'patched' else '/pyle/lean/lib/lean/'
+        expected = '/_pyle_lean_runtime/' if args.runtime == 'patched' else '/pyle_backend/lean/lib/lean/'
         assert expected in str(handle._name), handle._name
 
 for module in ('Init', 'Lean', 'Std'):
