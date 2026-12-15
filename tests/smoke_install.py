@@ -48,9 +48,10 @@ for module in ('Init', 'Lean', 'Std'):
     assert not [m for m in data['messages'] if m['severity'] == 'error'], data
     assert data['messages'][-1]['data'] == '4', data
 
-responses, durations, _ = pyle.evaluate(
-    ['import Lean\n#eval 2 + 2', 'import Lean\n#eval 3 + 3'], n_workers=2,
-)
+with pyle.Evaluator(n_workers=2) as lean:
+    responses, durations = lean.evaluate(
+        ['import Lean\n#eval 2 + 2', 'import Lean\n#eval 3 + 3'],
+    )
 assert len(responses) == len(durations) == 2
 for response, expected in zip(responses, ('4', '6')):
     assert isinstance(response, dict), response

@@ -31,6 +31,26 @@ responses, durations_ms, cache = pyle.evaluate(
 )
 ```
 
+For repeated calls, `Evaluator` manages the import cache and default options:
+
+```python
+with pyle.Evaluator(timeout=5000, n_workers=4) as lean:
+    response, duration_ms = lean.evaluate("import Lean\n#eval 2 + 2")
+    responses, durations_ms = lean.evaluate(
+        ["import Lean\n#eval 3 + 3", "import Lean\n#eval 4 + 4"]
+    )
+    response, duration_ms = lean.evaluate("#check Nat", timeout=1000)
+    lean.clear_cache()
+```
+
+`timeout`, `n_workers`, and `return_info_tree` can be overridden per call.
+`cache_size` sets the maximum number of cached import headers (default 5).
+Declarations in source bodies do not carry over between evaluations. Exiting the
+context closes the evaluator and releases its cache; it does not unload Lean.
+You can also create an evaluator without `with` and call `close()` explicitly.
+Instances share the process's Lean toolchain and module search paths; use the
+Lake environment described below for external projects.
+
 Pyle automatically selects the patched runtime when its companion package is
 installed. The `patched` extra expresses the same dependency as
 `pyle-lean-runtime==4.34.0.1`; pip can resolve it when the companion wheel is

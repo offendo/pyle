@@ -46,7 +46,9 @@ def _load_stock_runtime(lean_root):
     else:
         library_directory = Path(lean_root) / "lib/lean"
 
-    library_name = "libleanshared.dylib" if sys.platform == "darwin" else "libleanshared.so"
+    library_name = (
+        "libleanshared.dylib" if sys.platform == "darwin" else "libleanshared.so"
+    )
     # GLOBAL makes Lean's symbols available when Python imports the native extension.
     runtime_handle = ctypes.CDLL(
         str(library_directory / library_name), mode=ctypes.RTLD_GLOBAL
@@ -71,4 +73,6 @@ _native._initialize(_sysroot)
 # 3. Expose the public API implemented by the compiled extension.
 from ._native import evaluate, parse_header_and_body
 
-__all__ = ["evaluate", "parse_header_and_body"]
+from .evaluator import Evaluator
+
+__all__ = ["Evaluator", "evaluate", "parse_header_and_body"]

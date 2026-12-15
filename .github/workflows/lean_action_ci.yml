@@ -33,7 +33,7 @@ jobs:
           uv venv /tmp/pyle-install --python "${{ matrix.python }}"
           uv pip install --python /tmp/pyle-install/bin/python dist/*.whl
           uv pip install --python /tmp/pyle-install/bin/python pytest
-          /tmp/pyle-install/bin/python -m pytest tests/test_runtime_loading.py tests/test_runtime_cmake.py -q
+          /tmp/pyle-install/bin/python -m pytest tests/test_runtime_loading.py tests/test_runtime_cmake.py tests/test_evaluator.py -q
           cp tests/smoke_install.py /tmp/pyle-smoke.py
           cd /tmp
           env -u LEAN_PATH -u LEAN_SYSROOT -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH /tmp/pyle-install/bin/python /tmp/pyle-smoke.py --runtime stock
