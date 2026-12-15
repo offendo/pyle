@@ -99,7 +99,8 @@ py::tuple py_evaluate_one(
     if (header_env) state_cache->put(header, header_env);
   }
   py::dict cache_dict = to_dict(state_cache.get());
-  return py::make_tuple(response, duration, cache_dict);
+  py::object decoded = py::module_::import("json").attr("loads")(response);
+  return py::make_tuple(decoded, duration, cache_dict);
 }
 
 py::tuple py_evaluate_many(
@@ -128,7 +129,10 @@ py::tuple py_evaluate_many(
   }
 
   py::dict dict = to_dict(new_cache_ptr);
-  return py::make_tuple(responses, durations, dict);
+  py::object loads = py::module_::import("json").attr("loads");
+  py::list decoded;
+  for (const auto &response : responses) decoded.append(loads(response));
+  return py::make_tuple(decoded, durations, dict);
 }
 
 py::tuple py_parse_header_and_body(const std::string &s) {
@@ -175,7 +179,7 @@ PYBIND11_MODULE(_native, m) {
     "evaluate",
     &pyle::py_evaluate_one,
     R"(Evaluates one Lean source string, releasing the GIL.
-Returns (response_json, duration_ms, cache). Timeout is in ms.
+Returns (response_dict, duration_ms, cache). Timeout is in ms.
 persist=True freezes newly imported environments until process exit to avoid
 atomic reference-count traffic. It does not freeze an existing cache entry.)",
     py::arg("lean_code"),
@@ -189,7 +193,7 @@ atomic reference-count traffic. It does not freeze an existing cache entry.)",
     "evaluate",
     &pyle::py_evaluate_many,
     R"(Evaluates a sequence of Lean source strings, releasing the GIL.
-Returns (response_jsons, durations_ms, cache) in input order.
+Returns (response_dicts, durations_ms, cache) in input order.
 Uses n_workers threads. Timeout is in ms for each evaluation.)",
     py::arg("lean_code"),
     py::arg("state_cache") = py::none(),

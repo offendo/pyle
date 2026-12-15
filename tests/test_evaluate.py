@@ -9,7 +9,8 @@ import pytest
 
 
 def checked(response):
-    data = json.loads(response)
+    assert isinstance(response, dict)
+    data = response
     assert not data['error'], data
     assert not [m for m in data['messages'] if m['severity'] == 'error'], data
     return data
@@ -61,7 +62,7 @@ def test_cache_eviction_and_flags():
 def test_timeout_stops_elaboration():
     # A subprocess bounds the test if cancellation regresses into a deadlock.
     script = '''
-import json, pyle, time
+import pyle, time
 _, _, cache = pyle.evaluate('import Lean\\n')
 code = """import Lean
 set_option maxHeartbeats 0
@@ -71,7 +72,7 @@ run_elab
 """
 for _ in range(4):
     response, duration, _ = pyle.evaluate(code, state_cache=cache, timeout=50)
-    assert 'timeout' in json.loads(response)['error'], response
+    assert 'timeout' in response['error'], response
     assert duration < 2000, duration
 cpu = time.process_time()
 time.sleep(0.5)
@@ -89,7 +90,7 @@ def test_cold_batch_and_import_errors(tmp_path):
     cache = None
     for _ in range(2):
         response, _, cache = pyle.evaluate('import PyleNonexistentModule\n', state_cache=cache)
-        assert any(m['severity'] == 'error' for m in json.loads(response)['messages'])
+        assert any(m['severity'] == 'error' for m in response['messages'])
         assert not cache
     # The old substring splitter can include body text containing "import" in
     # its cache key. Warm-up must still execute only the parsed Lean header.

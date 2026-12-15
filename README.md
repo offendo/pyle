@@ -20,13 +20,12 @@ uv pip install ./pyle_lean_runtime-*.whl
 Both use the same API:
 
 ```python
-import json
 import pyle
 
 response, duration_ms, cache = pyle.evaluate("import Lean\n#eval 2 + 2")
-print(json.loads(response))
+print(response["messages"])
 
-# A sequence of sources returns lists of responses and durations in input order.
+# Responses are dictionaries. A sequence returns lists in input order.
 responses, durations_ms, cache = pyle.evaluate(
     ["import Lean\n#eval 2 + 2", "import Lean\n#eval 3 + 3"], n_workers=2
 )

@@ -1,6 +1,5 @@
 """Run with an installed package, outside the source checkout."""
 import argparse
-import json
 from pathlib import Path
 import os
 import shutil
@@ -43,7 +42,8 @@ if args.runtime:
 
 for module in ('Init', 'Lean', 'Std'):
     response, _, _ = pyle.evaluate(f'import {module}\n#eval 2 + 2')
-    data = json.loads(response)
+    assert isinstance(response, dict), response
+    data = response
     assert not data['error'], data
     assert not [m for m in data['messages'] if m['severity'] == 'error'], data
     assert data['messages'][-1]['data'] == '4', data
@@ -53,7 +53,8 @@ responses, durations, _ = pyle.evaluate(
 )
 assert len(responses) == len(durations) == 2
 for response, expected in zip(responses, ('4', '6')):
-    data = json.loads(response)
+    assert isinstance(response, dict), response
+    data = response
     assert not data['error'], data
     assert not [m for m in data['messages'] if m['severity'] == 'error'], data
     assert data['messages'][-1]['data'] == expected, data
