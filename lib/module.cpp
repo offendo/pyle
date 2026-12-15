@@ -174,7 +174,8 @@ PYBIND11_MODULE(_native, m) {
   m.def(
     "evaluate",
     &pyle::py_evaluate_one,
-    R"(Evaluates input Lean code, releasing the GIL. Timeout is in ms.
+    R"(Evaluates one Lean source string, releasing the GIL.
+Returns (response_json, duration_ms, cache). Timeout is in ms.
 persist=True freezes newly imported environments until process exit to avoid
 atomic reference-count traffic. It does not freeze an existing cache entry.)",
     py::arg("lean_code"),
@@ -185,9 +186,11 @@ atomic reference-count traffic. It does not freeze an existing cache entry.)",
     py::arg("persist") = false);
 
   m.def(
-    "evaluate_many",
+    "evaluate",
     &pyle::py_evaluate_many,
-    R"(Evaluates input lean code. Times out after `timeout` ms.)",
+    R"(Evaluates a sequence of Lean source strings, releasing the GIL.
+Returns (response_jsons, durations_ms, cache) in input order.
+Uses n_workers threads. Timeout is in ms for each evaluation.)",
     py::arg("lean_code"),
     py::arg("state_cache") = py::none(),
     py::arg("timeout") = 0,

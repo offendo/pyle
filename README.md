@@ -25,6 +25,11 @@ import pyle
 
 response, duration_ms, cache = pyle.evaluate("import Lean\n#eval 2 + 2")
 print(json.loads(response))
+
+# A sequence of sources returns lists of responses and durations in input order.
+responses, durations_ms, cache = pyle.evaluate(
+    ["import Lean\n#eval 2 + 2", "import Lean\n#eval 3 + 3"], n_workers=2
+)
 ```
 
 Pyle automatically selects the patched runtime when its companion package is

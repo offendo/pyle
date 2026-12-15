@@ -34,7 +34,7 @@ def test_cache_ownership_and_isolation(capfd):
 def test_parallel_order_and_python_threads():
     _, _, cache = pyle.evaluate('import Lean\n')
     inputs = [f'import Lean\n#eval {i} + 1' for i in range(32)]
-    responses, _, other = pyle.evaluate_many(inputs, state_cache=cache, n_workers=4)
+    responses, _, other = pyle.evaluate(inputs, state_cache=cache, n_workers=4)
     assert [checked(r)['messages'][-1]['data'] for r in responses] == [str(i + 1) for i in range(32)]
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda code: pyle.evaluate(code, state_cache=other)[0], inputs))
@@ -53,7 +53,7 @@ def test_cache_eviction_and_flags():
     response, _, _ = pyle.evaluate('import Init\n#check Nat', persist=True)
     assert checked(response)['trees'] is None
     with pytest.raises(ValueError):
-        pyle.evaluate_many([], n_workers=0)
+        pyle.evaluate([], n_workers=0)
     with pytest.raises(ValueError):
         pyle.evaluate('import Init\n', cache_size=0)
 
@@ -84,7 +84,7 @@ assert time.process_time() - cpu < 0.1, 'Timed-out work is still running'
 
 def test_cold_batch_and_import_errors(tmp_path):
     codes = [f'import {header}\n#eval {i}' for i, header in enumerate(['Init', 'Lean'] * 4)]
-    responses, _, _ = pyle.evaluate_many(codes, n_workers=4, cache_size=1)
+    responses, _, _ = pyle.evaluate(codes, n_workers=4, cache_size=1)
     assert [checked(r)['messages'][-1]['data'] for r in responses] == [str(i) for i in range(8)]
     cache = None
     for _ in range(2):
@@ -102,6 +102,6 @@ def test_cold_batch_and_import_errors(tmp_path):
   IO.FS.writeFile {filename} (contents ++ "x")
 -- important
 '''
-    responses, _, _ = pyle.evaluate_many([code], n_workers=2)
+    responses, _, _ = pyle.evaluate([code], n_workers=2)
     checked(responses[0])
     assert target.read_text() == 'x'

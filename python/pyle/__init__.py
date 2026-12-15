@@ -69,6 +69,6 @@ from . import _native
 _native._initialize(_sysroot)
 
 # 3. Expose the public API implemented by the compiled extension.
-from ._native import evaluate, evaluate_many, parse_header_and_body
+from ._native import evaluate, parse_header_and_body
 
-__all__ = ["evaluate", "evaluate_many", "parse_header_and_body"]
+__all__ = ["evaluate", "parse_header_and_body"]
