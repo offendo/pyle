@@ -5,12 +5,17 @@ on:
     branches: [main, ci-tests]
     tags: ["backend-v*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version, or retry it if no release exists yet
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-backend-${{ github.sha }}
+  group: release-backend-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS_SHA: ${{ github.event.before }}
+          MANUAL_PUBLISH: ${{ inputs.publish }}
         run: python scripts/release.py backend
 
   build:

@@ -10,6 +10,10 @@ with pyle.Evaluator(timeout=5000, n_workers=4) as lean:
     print(response["messages"])
 ```
 
-The pure Python frontend and compiled `pyle-backend` have independent versions.
-The backend must match your project's Lean toolchain and this frontend's backend
-interface version. See https://github.com/offendo/pyle for build and release details.
+Download the frontend and a backend wheel matching your Python version,
+platform, and Lean toolchain from [GitHub Releases](https://github.com/offendo/pyle/releases).
+Install them together with `uv pip install ./pyle-*.whl ./pyle_backend-*.whl`.
+
+See the [user guide](https://github.com/offendo/pyle#readme) for installation,
+batches, options, and Mathlib usage. Development and release instructions are in
+[CONTRIBUTING.md](https://github.com/offendo/pyle/blob/main/CONTRIBUTING.md).
