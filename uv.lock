@@ -358,7 +358,7 @@ wheels = [
 
 [[package]]
 name = "pyle"
-version = "1.0.3"
+version = "1.1.0"
 source = { editable = "python" }
 dependencies = [
     { name = "pyle-backend" },
@@ -378,7 +378,7 @@ provides-extras = ["patched"]
 
 [[package]]
 name = "pyle-backend"
-version = "4.34.0.1"
+version = "4.34.0.2"
 source = { editable = "." }
 
 [package.optional-dependencies]

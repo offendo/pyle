@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "pyle"
-version = "1.0.3"
+version = "1.1.0"
 description = "Python interface for Lean code evaluation"
 readme = "README.md"
 requires-python = ">=3.9"
