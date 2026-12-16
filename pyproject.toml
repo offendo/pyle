@@ -8,7 +8,7 @@ requires = [
 
 [project]
 name = "pyle-backend"
-version = "4.34.0.1"
+version = "4.34.0.2"
 description = "Compiled Lean and C++ backend for Pyle"
 readme = "README.md"
 authors = [
