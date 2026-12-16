@@ -12,12 +12,12 @@ from pyle_backend.toolchain import LEAN_GITHASH, LEAN_VERSION
 pytestmark = pytest.mark.skipif(sys.platform not in ("linux", "darwin"), reason="Patched runtime requires Linux or macOS")
 
 
-@pytest.mark.parametrize('problem, message', [
-    ('incompatible', 'different Lean toolchains'),
-    ('missing_metadata', 'metadata is missing or invalid'),
-    ('missing_library', 'Could not load'),
+@pytest.mark.parametrize('problem, message, exception', [
+    ('incompatible', 'different Lean toolchains', 'ImportError'),
+    ('missing_metadata', 'runtime.json', 'FileNotFoundError'),
+    ('missing_library', 'libleanshared', 'OSError'),
 ])
-def test_broken_optional_runtime_does_not_fall_back(tmp_path, problem, message):
+def test_broken_optional_runtime_does_not_fall_back(tmp_path, problem, message, exception):
     package = tmp_path / '_pyle_lean_runtime'
     package.mkdir()
     source = Path(__file__).resolve().parents[1] / 'runtime/_pyle_lean_runtime/__init__.py'
@@ -33,4 +33,4 @@ def test_broken_optional_runtime_does_not_fall_back(tmp_path, problem, message):
         timeout=30,
     )
     assert result.returncode != 0
-    assert 'ImportError' in result.stderr and message in result.stderr, result.stderr
+    assert exception in result.stderr and message in result.stderr, result.stderr

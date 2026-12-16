@@ -32,7 +32,7 @@ def test_cache_ownership_and_isolation(capfd):
     assert 'PANIC' not in capfd.readouterr().err
 
 
-def test_parallel_order_and_python_threads():
+def test_parallel_order_and_python_threads(capfd):
     _, _, cache = pyle.evaluate('import Lean\n')
     inputs = [f'import Lean\n#eval {i} + 1' for i in range(32)]
     responses, _, other = pyle.evaluate(inputs, state_cache=cache, n_workers=4)
@@ -40,6 +40,7 @@ def test_parallel_order_and_python_threads():
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda code: pyle.evaluate(code, state_cache=other)[0], inputs))
     assert [checked(r)['messages'][-1]['data'] for r in results] == [str(i + 1) for i in range(32)]
+    assert capfd.readouterr().out == ''
 
 
 def test_cache_eviction_and_flags():

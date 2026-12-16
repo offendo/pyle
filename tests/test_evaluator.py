@@ -32,14 +32,15 @@ def test_single_batch_and_overrides():
 
 
 def test_import_reuse_and_clear(monkeypatch):
-    original = pyle._native.evaluate
+    native = pyle.backend.get_backend()
+    original = native.evaluate
     incoming_headers = []
 
     def observe(*args, **kwargs):
         incoming_headers.append(set(kwargs['state_cache']))
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(pyle._native, 'evaluate', observe)
+    monkeypatch.setattr(native, 'evaluate', observe)
     with pyle.Evaluator(cache_size=1) as lean:
         checked(lean.evaluate('import Init\n#check Nat')[0])
         checked(lean.evaluate('import Init\n#check Bool')[0])

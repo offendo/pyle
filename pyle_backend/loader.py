@@ -68,7 +68,5 @@ if _runtime_handle is None:
 # 2. Initialize Lean using that module directory. This also reads LEAN_PATH.
 from . import _native
 
-if _native.BACKEND_INTERFACE_VERSION != 1:
-    raise ImportError("Pyle backend metadata and native interface versions disagree")
 _native._initialize(_sysroot)
 

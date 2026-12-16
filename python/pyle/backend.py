@@ -1,39 +1,10 @@
-"""Validate backend compatibility before loading any Lean native libraries."""
-
-from importlib import import_module
-from threading import RLock
-
-BACKEND_INTERFACE_VERSION = 1
-_backend = None
-_lock = RLock()
+"""Load the native backend on first use, relying on Python's module cache."""
 
 
 def get_backend():
-    global _backend
-    with _lock:
-        if _backend is None:
-            try:
-                package = import_module("pyle_backend")
-            except ModuleNotFoundError as error:
-                if error.name != "pyle_backend":
-                    raise
-                raise ImportError(
-                    "Pyle requires a compiled pyle-backend matching your Lean "
-                    "toolchain. Install its wheel alongside pyle."
-                ) from error
-            version = getattr(package, "BACKEND_INTERFACE_VERSION", None)
-            if version != BACKEND_INTERFACE_VERSION:
-                raise ImportError(
-                    f"Pyle requires backend interface {BACKEND_INTERFACE_VERSION}; "
-                    f"installed backend provides {version!r}. Install a compatible backend."
-                )
-            _backend = package.load()
-        return _backend
+    from pyle_backend import BACKEND_INTERFACE_VERSION
 
-
-class _Native:
-    def __getattr__(self, name):
-        return getattr(get_backend(), name)
-
-
-native = _Native()
+    if BACKEND_INTERFACE_VERSION != 1:
+        raise ImportError(f"Pyle requires backend interface 1, got {BACKEND_INTERFACE_VERSION}")
+    from pyle_backend.loader import _native
+    return _native

@@ -5,7 +5,6 @@
 #include <memory>
 #include <mutex>
 #include <string>
-#include <stdexcept>
 
 namespace pyle {
 
@@ -51,8 +50,6 @@ Cache::put(const std::string header, lean_object *state) {
     lru.push_back(header);
     return cache[header];
   } else {
-    if (size == 0)
-      throw std::invalid_argument("cache_size must be positive");
     // put borrows its input; the cache owns an independent, thread-safe ref.
     lean_mark_mt(state);
     lean_inc(state);
@@ -66,8 +63,6 @@ Cache::put(const std::string header, lean_object *state) {
 
     // otherwise insert it
     auto new_state = std::shared_ptr<lean_object>(state, [](lean_object *s) {
-      // std::cout << "Deleting shared pointer. Ref count: " << s->m_rc <<
-      // std::endl;
       lean_dec(s);
     });
     cache.insert_or_assign(header, new_state);
@@ -79,27 +74,6 @@ Cache::put(const std::string header, lean_object *state) {
     // header, and then we fail the get() call.
     return new_state;
   }
-}
-
-void Cache::erase(const std::string header) {
-  const std::lock_guard<std::mutex> lock(mutex);
-  // If it's not in there, don't bother doing anything.
-  if (cache.find(header) == cache.end()) {
-    return;
-  }
-
-  // Otherwise, yeet
-  auto it = std::find(lru.begin(), lru.end(), header);
-  if (it != lru.end()) {
-    lru.erase(it);
-  }
-  cache.erase(header);
-}
-
-void Cache::erase_all() {
-  const std::lock_guard<std::mutex> lock(mutex);
-  cache.clear();
-  lru.clear();
 }
 
 } // namespace pyle

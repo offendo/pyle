@@ -19,7 +19,6 @@ if args.portable:
 import pyle
 import pyle_backend
 
-pyle_backend.load()
 from pyle_backend import loader as backend
 
 if args.portable:

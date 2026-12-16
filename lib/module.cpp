@@ -38,12 +38,6 @@ pybind11::capsule pack_lean_object(lean_object *obj) {
   });
 }
 
-lean_object *unpack_lean_object(const pybind11::capsule &capsule) {
-  lean_object *obj = static_cast<lean_object *>(
-    PyCapsule_GetPointer(capsule.ptr(), "lean_object"));
-  return obj;
-}
-
 std::shared_ptr<Cache> from_dict(pybind11::dict dict, size_t size) {
   std::shared_ptr<Cache> cache = make_cache(size);
   for (auto &pair : dict) {

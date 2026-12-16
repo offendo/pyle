@@ -12,8 +12,6 @@ license = { text = "MIT" }
 authors = [{ name = "Nilay Patel", email = "nilaypatel2@gmail.com" }]
 dependencies = [
     "pyle-backend>=4.34.0.1,<5",
-    "datasets>=4.5.0",
-    "more-itertools>=10.8.0",
 ]
 
 [project.optional-dependencies]

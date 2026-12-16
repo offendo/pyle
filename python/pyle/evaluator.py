@@ -5,7 +5,7 @@ from __future__ import annotations
 from threading import RLock
 from typing import Any, overload
 
-from .backend import native as _native
+from .backend import get_backend
 
 Response = dict[str, Any]
 
@@ -87,7 +87,7 @@ class Evaluator:
                 raise ValueError("n_workers must be positive")
             if isinstance(lean_code, str):
                 options.pop("n_workers")
-            response, duration, cache = _native.evaluate(
+            response, duration, cache = get_backend().evaluate(
                 lean_code,
                 state_cache=self._cache,
                 **options,

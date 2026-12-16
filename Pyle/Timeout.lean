@@ -3,10 +3,6 @@ import Lean
 
 open Task Lean.Elab
 
-def timer (timeout : UInt32) : IO (Except IO.Error β) := do
-  IO.sleep timeout
-  throw <| IO.userError s!"error: lean server timeout after {timeout} milliseconds"
-
 def runWithTimeout
   (func : Unit → IO β)
   (timeout : UInt32)

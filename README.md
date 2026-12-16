@@ -21,8 +21,8 @@ uv pip install ./pyle-1.0.3-py3-none-any.whl ./pyle_backend-*.whl
 
 The frontend declares a dependency on `pyle-backend`; provide the backend wheel
 locally, through `--find-links`, or on your configured package index. Releases
-are uploaded to GitHub, not PyPI. The frontend retains its existing Python package
-dependencies, which the installer resolves normally.
+are uploaded to GitHub, not PyPI. The frontend has no additional Python runtime
+dependencies.
 
 ```python
 import pyle
@@ -179,7 +179,7 @@ builds. Matching manually pushed tags also work. Existing releases are not
 replaced; failed tagged builds can be rerun.
 
 Manual **Run workflow** builds upload artifacts without publishing. Frontend
-builds run without Lean and test missing/incompatible backend handling. Backend
+builds run without Lean and test deferred loading and interface compatibility. Backend
 builds use native runners, manylinux containers on Linux, and wheel repair with
 auditwheel/delocate. They install the frontend separately and test stock,
 patched, and restored-stock runtime selection outside the checkout.

@@ -9,14 +9,9 @@ _handles = []
 
 
 def load(lean_version, lean_githash):
-    if sys.platform not in ("linux", "darwin"):
-        raise ImportError("Pyle's patched runtime supports Linux and macOS only")
     directory = Path(__file__).resolve().parent
-    try:
-        metadata = json.loads((directory / "runtime.json").read_text())
-        identity = metadata["lean_version"], metadata["lean_githash"]
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        raise ImportError("Pyle's patched runtime metadata is missing or invalid; reinstall pyle-lean-runtime") from error
+    metadata = json.loads((directory / "runtime.json").read_text())
+    identity = metadata["lean_version"], metadata["lean_githash"]
     if identity != (lean_version, lean_githash):
         raise ImportError(
             "Pyle and its patched runtime were built for different Lean toolchains; "
@@ -43,9 +38,6 @@ def load(lean_version, lean_githash):
     gcc = ctypes.util.find_library("gcc_s") if sys.platform == "linux" else None
     if gcc:
         _handles.append(ctypes.CDLL(gcc, mode=ctypes.RTLD_GLOBAL))
-    try:
-        handle = ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
-    except OSError as error:
-        raise ImportError("Could not load Pyle's installed patched runtime: " + str(error)) from error
+    handle = ctypes.CDLL(str(library), mode=ctypes.RTLD_GLOBAL)
     _handles.append(handle)
     return handle

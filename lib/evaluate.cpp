@@ -1,6 +1,3 @@
-#include "indicators/cursor_control.hpp"
-#include "indicators/progress_bar.hpp"
-#include "indicators/setting.hpp"
 #include "lean/lean.h"
 #include "pyle/cache.hpp"
 #include "pyle/evaluate.hpp"
@@ -9,39 +6,12 @@
 #include "pyle/utils.hpp"
 #include <chrono>
 #include <future>
-#include <iostream>
 #include <memory>
 #include <mutex>
-#include <sstream>
 #include <shared_mutex>
-#include <stdio.h>
 #include <string>
-#include <sys/types.h>
 
 using namespace std::chrono;
-using namespace indicators;
-using result_t =
-  std::tuple<std::string, std::string, std::string, std::string, long>;
-
-std::mutex cache_mutex;
-
-/* Creates a progress bar with some default settings. */
-std::unique_ptr<ProgressBar> make_progress_bar() {
-  return std::unique_ptr<ProgressBar>(new ProgressBar{
-    option::BarWidth{100},
-    option::Start{"["},
-    option::Fill{"="},
-    option::Lead{"="},
-    option::Remainder{" "},
-    option::End{" ]"},
-    option::PrefixText{"Verifying:"},
-    option::ForegroundColor{Color::white},
-    option::ShowPercentage{true},
-    option::ShowElapsedTime{true},
-    option::ShowRemainingTime{true},
-    option::FontStyles{std::vector<FontStyle>{FontStyle::bold}}});
-}
-
 namespace pyle {
 
 // Module initializers mutate Lean's global extension registry. Cold imports
@@ -150,7 +120,6 @@ std::tuple<std::vector<std::string>, std::vector<long>, Cache *> evaluate_many(
 
   // launch the pool
   ThreadPool pool(n_workers);
-  // std::cout << "Launched pool with " << n_workers << " workers" << std::endl;
 
   // launch the jobs
   for (size_t i = 0; i < lean_code.size(); ++i) {
@@ -169,10 +138,6 @@ std::tuple<std::vector<std::string>, std::vector<long>, Cache *> evaluate_many(
       long duration =
         duration_cast<milliseconds>(steady_clock::now() - start).count();
       auto [json, header_env, final_state] = parse_lean_output(lean_response.get());
-      /*
-      std::cout << "(" << std::this_thread::get_id() << ") total: " << duration
-                << std::endl;
-                */
       // Step 3. Run the cache update.
       if (header_env) state_cache->put(header, header_env);
       return std::make_tuple(json, duration);
@@ -181,16 +146,11 @@ std::tuple<std::vector<std::string>, std::vector<long>, Cache *> evaluate_many(
   }
 
   // extract out the futures results
-  std::unique_ptr<ProgressBar> pbar = make_progress_bar();
   for (size_t i = 0; i < futures.size(); ++i) {
-    pbar->set_progress(100 * i / responses.size());
-    futures[i].wait();
     auto [response, duration] = futures[i].get();
     responses[i] = response;
     durations[i] = duration;
   }
-  pbar->mark_as_completed();
-  pool.shutdown();
 
   return std::make_tuple(responses, durations, state_cache);
 }

@@ -5,7 +5,6 @@ namespace py = pybind11;
 
 namespace pyle {
 pybind11::capsule pack_lean_object(lean_object *obj);
-lean_object *unpack_lean_object(const pybind11::capsule &capsule);
 py::tuple py_evaluate_one(
   const std::string &lean_code,
   std::optional<py::dict> dict,

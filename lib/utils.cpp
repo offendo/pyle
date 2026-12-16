@@ -4,7 +4,6 @@
 #include <lean/lean.h>
 #include <string>
 #include <utility>
-#include <vector>
 
 void trim_right(std::string &s) {
   s.erase(
@@ -32,8 +31,6 @@ void trim(std::string &s) {
  * sure the header/body is being split off properly. */
 std::pair<std::string, std::string>
 parse_header_and_body(const std::string &s) {
-  auto header_lines = std::vector<std::string>{};
-  auto body_lines = std::vector<std::string>{};
 
   // First, check to see if there are any imports.
   // If not, the whole thing is the body so the header can be empty.
@@ -56,15 +53,6 @@ parse_header_and_body(const std::string &s) {
   trim(header);
   trim(body);
   return std::make_pair(header, body);
-}
-
-lean_obj_res lean_mk_array_of_strings(const std::vector<std::string> &vec) {
-  lean_obj_res arr = lean_mk_empty_array_with_capacity(lean_box(vec.size()));
-  for (auto &s : vec) {
-    lean_obj_res str_i = lean_mk_string(s.c_str());
-    lean_array_push(arr, str_i);
-  }
-  return arr;
 }
 
 void cleanup_lean_object(void *ptr) {

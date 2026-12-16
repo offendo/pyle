@@ -1,6 +1,6 @@
 """Python interface for an independently versioned Pyle backend."""
 
-from .backend import native as _native
+from .backend import get_backend
 from .evaluator import Evaluator
 
 
@@ -12,12 +12,12 @@ def evaluate(*args, **kwargs):
     cache_size=5, return_info_tree=False; batches accept n_workers=1, and single
     evaluations accept persist=False. The native backend loads on first use.
     """
-    return _native.evaluate(*args, **kwargs)
+    return get_backend().evaluate(*args, **kwargs)
 
 
 def parse_header_and_body(lean_code):
     """Return the import header and body of Lean source."""
-    return _native.parse_header_and_body(lean_code)
+    return get_backend().parse_header_and_body(lean_code)
 
 
 __all__ = ["Evaluator", "evaluate", "parse_header_and_body"]
